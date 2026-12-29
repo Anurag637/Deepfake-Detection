@@ -26,6 +26,11 @@ robocopy (Join-Path $Root "backend") (Join-Path $Stage "backend") /MIR /XD __pyc
 Set-Location $Stage
 git add .
 git status --short
+$changes = git diff --cached --name-only
+if (-not $changes) {
+    Write-Host "Already up to date - nothing new to commit or push." -ForegroundColor Green
+    exit 0
+}
 git -c user.name="$GitName" -c user.email="$GitEmail" commit -m "Deploy VeriLens AI v2.0 (Free Gradio SDK)"
 if ($LASTEXITCODE -ne 0) { throw "git commit failed ($LASTEXITCODE)." }
 

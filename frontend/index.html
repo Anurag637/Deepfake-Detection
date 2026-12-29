@@ -6,15 +6,25 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="VeriLens AI — Multimodal deepfake detection and digital media forensics studio for images, videos, audio, and live webcam streams."
+      content="VeriLens AI helps journalists, investigators, trust-and-safety teams, and developers inspect images, videos, and audio for signs of manipulation."
     />
-    <title>VeriLens AI — Deepfake Forensics Studio</title>
+    <title>VeriLens AI — Deepfake forensics</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var saved = window.localStorage.getItem("vl-theme");
+          if (saved === "light" || saved === "dark") {
+            document.documentElement.setAttribute("data-theme", saved);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
