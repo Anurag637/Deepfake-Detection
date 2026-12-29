@@ -7,6 +7,9 @@
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0f172a)
 ![PyTorch CUDA](https://img.shields.io/badge/PyTorch-CUDA%20fp16-EE4C2C?logo=pytorch&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-10b981)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Hugging%20Face%20Spaces-ffd21e?logo=huggingface&logoColor=0f172a)](https://shiva-1pandey-verilens-ai.hf.space)
+
+**Live Demo:** https://shiva-1pandey-verilens-ai.hf.space *(Free ZeroGPU Multimodal Edition)*
 
 Upgraded from the original v1.0 first-year 2-layer grayscale Keras CNN + Streamlit prototype (`Anurag637/Deepfake-Detection`) into **VeriLens AI v2.0** — a complete, production-structured multimodal forensics platform.
 
