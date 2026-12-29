@@ -1,13 +1,11 @@
-"""VeriLens AI v2.0 — Enterprise Dark-Obsidian Forensics Studio (Hugging Face Spaces / ZeroGPU).
+"""VeriLens AI v2.0 — Calm, precise multimodal deepfake forensics (Hugging Face Spaces / ZeroGPU).
 
-Features:
-- Cohesive dark-obsidian company-level theme overriding default Gradio chrome & footer
-- Inline SVG VeriLens shield brand mark, trust ribbon, zero empty boxes before scan
-- Executive SVG semicircle authenticity gauge + unambiguous REAL/FAKE banner + risk bar
-- Separate Visual / Faces / Audio chips + Top-3 plain-language bullet reasons
-- Dual-model audio spoof ensemble (Wav2Vec2-v2 + Wav2Vec2-v1) & dominant-risk fusion
-- Video dark-obsidian Temporal Risk Timeline Chart PNG + sampled keyframe gallery
-- 5 Image forensic maps (Faces, Saliency, ELA, 2D FFT, Noise Residual) + corner watermark hint
+Aligned with AGENTS.md design rules:
+- Single light/dark token palette (IBM Plex Sans, IBM Plex Mono for hashes/code only)
+- Flat 6px-radius borders; zero gradients, glow, glassmorphism, or all-caps eyebrows
+- Honest probabilistic verdicts: Likely fake / Likely real / Uncertain + explicit estimate disclaimer
+- 4 default vision models + 3 default audio models (AST-ASVspoof5, XLSR-53, Wav2Vec2-v2)
+- Tabs: Image, Video, Audio, How it works, Models, API & docs
 - Security: MAX_IMAGE_PIXELS bomb cap, pre-read size limits, Pillow verify(), html.escape(), 30-min /tmp cleanup
 """
 
@@ -15,8 +13,8 @@ from __future__ import annotations
 
 import html
 import inspect
-import math
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -74,6 +72,10 @@ from app.services.storage import artifact_path  # noqa: E402
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_AUDIO_BYTES = 40 * 1024 * 1024
 MAX_VIDEO_BYTES = 80 * 1024 * 1024
+SAMPLE_IMAGE_PATH = ROOT / "sample" / "sample_portrait.jpg"
+NON_COMMERCIAL_RE = re.compile(r"nc|non-commercial", re.IGNORECASE)
+ESTIMATE_NOTE = "Higher means more signs of manipulation. It is not proof."
+METADATA_NOTE = "Missing metadata is not evidence of fakery. Messaging apps and social platforms routinely strip EXIF tags."
 
 settings.ensure_dirs()
 init_db()
@@ -160,162 +162,172 @@ def _save_pdf_temp(analysis) -> str:
     return path
 
 
-def _verdict_palette(verdict: str) -> tuple[str, str, str]:
+def _verdict_meta(verdict: str) -> tuple[str, str]:
+    """Return (sentence-case label, CSS tone class)."""
     if verdict == "Authentic":
-        return "#34d399", "rgba(16,185,129,0.12)", "rgba(52,211,153,0.45)"
-    if verdict == "Suspicious":
-        return "#fbbf24", "rgba(245,158,11,0.12)", "rgba(251,191,36,0.45)"
-    if verdict == "Inconclusive":
-        return "#a5b4fc", "rgba(99,102,241,0.14)", "rgba(165,180,252,0.45)"
-    return "#f87171", "rgba(239,68,68,0.13)", "rgba(248,113,113,0.50)"
-
-
-def _plain_verdict_label(verdict: str) -> str:
+        return "Likely real", "real"
     if verdict == "Likely Manipulated":
-        return "LIKELY FAKE / AI-GENERATED"
-    if verdict == "Authentic":
-        return "LIKELY REAL / AUTHENTIC"
+        return "Likely fake", "fake"
     if verdict == "Suspicious":
-        return "SUSPICIOUS — LEANING FAKE"
-    return "UNCERTAIN — MIXED SIGNALS"
+        return "Uncertain (elevated risk)", "uncertain"
+    return "Uncertain", "uncertain"
 
 
-def _render_verdict_card(res) -> str:
-    fg, bg, border = _verdict_palette(res.verdict)
-    headline = html.escape(_plain_verdict_label(res.verdict))
-    fake_pct = max(0.0, min(100.0, res.fake_probability * 100.0))
-    auth = max(0.0, min(100.0, res.authenticity_score))
-    summary_esc = html.escape(res.summary)
+def _tone_for_score(prob: float) -> str:
+    if prob >= 0.55:
+        return "fake"
+    if prob >= 0.35:
+        return "uncertain"
+    return "real"
 
-    # Semicircle SVG authenticity gauge (r=54 -> arc length pi*54)
-    r = 54
-    circ = math.pi * r
-    dash_off = circ * (1.0 - auth / 100.0)
 
-    chips: list[str] = []
-    if res.neural_score is not None:
-        tag = "Fake" if res.neural_score >= 0.55 else ("Suspicious" if res.neural_score >= 0.35 else "Real")
-        c = "#f87171" if res.neural_score >= 0.55 else ("#fbbf24" if res.neural_score >= 0.35 else "#34d399")
-        chips.append(f'<span class="vl-chip">Visual <strong style="color:{c}!important;">{tag} {res.neural_score * 100:.0f}%</strong></span>')
-    if res.face_score is not None:
-        tag = "Fake" if res.face_score >= 0.55 else ("Suspicious" if res.face_score >= 0.35 else "Real")
-        c = "#f87171" if res.face_score >= 0.55 else ("#fbbf24" if res.face_score >= 0.35 else "#34d399")
-        chips.append(f'<span class="vl-chip">Faces <strong style="color:{c}!important;">{tag} {res.face_score * 100:.0f}%</strong></span>')
-    if res.audio_score is not None:
-        tag = "Fake" if res.audio_score >= 0.55 else ("Suspicious" if res.audio_score >= 0.35 else "Real")
-        c = "#f87171" if res.audio_score >= 0.55 else ("#fbbf24" if res.audio_score >= 0.35 else "#34d399")
-        chips.append(f'<span class="vl-chip">Audio <strong style="color:{c}!important;">{tag} {res.audio_score * 100:.0f}%</strong></span>')
-    # Also show per-model score pills on audio-only scans so users see exact ensemble votes
-    if not res.model_scores and res.audio_model_scores:
-        for ms in res.audio_model_scores:
-            if ms.error:
-                continue
-            m_tag = "Fake" if ms.fake_probability >= 0.55 else ("Suspicious" if ms.fake_probability >= 0.35 else "Real")
-            mc = "#f87171" if ms.fake_probability >= 0.55 else ("#fbbf24" if ms.fake_probability >= 0.35 else "#34d399")
-            chips.append(
-                f'<span class="vl-chip">{html.escape(ms.short_name)} '
-                f'<strong style="color:{mc}!important;">{m_tag} {ms.fake_probability * 100:.0f}%</strong></span>'
-            )
-    chips_html = "".join(chips)
+def _render_verdict_panel(res) -> str:
+    """Strictly single-line unindented HTML so Markdown never treats it as a code block."""
+    label, tone = _verdict_meta(res.verdict)
+    risk_pct = max(0.0, min(100.0, res.fake_probability * 100.0))
 
-    reasons = [f"<li>{html.escape(f.title)}</li>" for f in res.findings[:3]]
-    if res.audio_score is not None and res.audio_score < 0.2 and (res.face_score or res.neural_score or 0) >= 0.55:
-        reasons.append(
-            "<li>Audio track alone looked clean, but strong visual signals indicate AI generation.</li>"
+    all_models = list(res.model_scores) + list(res.audio_model_scores)
+    valid_models = [m for m in all_models if not m.error]
+    failed_models = [m for m in all_models if m.error]
+    primary_fake = res.fake_probability >= 0.5
+    agree_count = sum(1 for m in valid_models if (m.fake_probability >= 0.5) == primary_fake)
+
+    agree_text = (
+        f"{agree_count} of {len(valid_models)} agree"
+        if valid_models
+        else "No model returned a score"
+    )
+
+    bars_html = ""
+    for m in valid_models:
+        mpct = max(0.0, min(100.0, m.fake_probability * 100.0))
+        mtone = _tone_for_score(m.fake_probability)
+        mod_label = "Audio" if m.modality == "audio" else "Vision"
+        bars_html += (
+            f'<div class="vl-bar-row">'
+            f'<div class="vl-bar-head">'
+            f'<span><strong>{html.escape(m.short_name)}</strong> <span class="vl-muted">{mod_label}</span></span>'
+            f'<span class="vl-tab vl-tone-{mtone}">{mpct:.1f}%</span>'
+            f'</div>'
+            f'<div class="vl-bar-track"><div class="vl-bar-fill vl-fill-{mtone}" style="width:{0 if mpct == 0 else max(2.0, mpct):.1f}%;"></div></div>'
+            f'</div>'
         )
-    if res.verdict == "Inconclusive":
-        reasons.append(
-            f"<li>Models disagreed ({res.agreement_score * 100:.0f}% agreement). Inspect individual scores in Technical breakdown.</li>"
-        )
-    reasons_html = f'<ul class="vl-reasons">{"".join(reasons)}</ul>' if reasons else ""
 
-    # Strictly unindented single-line concatenation so Gradio/Markdown never treats HTML as code
+    failed_html = ""
+    if failed_models:
+        items = "".join(
+            f'<li class="vl-tone-fake">{html.escape(m.display_name)}: {html.escape(str(m.error))}</li>'
+            for m in failed_models
+        )
+        failed_html = f'<div class="vl-vp-section"><div class="vl-vp-h">Failed models</div><ul class="vl-list">{items}</ul></div>'
+
+    warnings = [f for f in res.findings if f.severity in {"high", "medium"}][:4]
+    warn_html = ""
+    if warnings:
+        items = "".join(
+            f'<li><strong>{html.escape(w.title)}.</strong> {html.escape(w.detail)}</li>'
+            for w in warnings
+        )
+        warn_html = f'<div class="vl-vp-section"><div class="vl-vp-h">Warnings</div><ul class="vl-list">{items}</ul></div>'
+
+    meta = res.metadata
+    c2pa_note = (
+        "JUMBF / C2PA header bytes found (hint only, not cryptographic verification)."
+        if meta and meta.has_c2pa_hint
+        else "No C2PA header bytes found."
+    )
+    meta_bits = (
+        f'<div class="vl-vp-section vl-vp-meta">'
+        f'<div><span class="vl-muted">C2PA:</span> {html.escape(c2pa_note)}</div>'
+        f'<div><span class="vl-muted">SHA-256:</span> <code class="vl-mono">{html.escape(res.sha256_hash)}</code></div>'
+        f'<div class="vl-muted" style="margin-top:4px;">{html.escape(METADATA_NOTE)}</div>'
+        f'</div>'
+    )
+
     return (
-        f'<div class="vl-verdict" style="background:{bg}!important;border-color:{border}!important;">'
-        f'<div class="vl-verdict-top">'
-        f'<div class="vl-gauge-box">'
-        f'<svg viewBox="0 0 132 76" width="132" height="76" role="img" aria-label="Authenticity {auth:.0f} out of 100">'
-        f'<path d="M 12 66 A 54 54 0 0 1 120 66" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="11" stroke-linecap="round"/>'
-        f'<path d="M 12 66 A 54 54 0 0 1 120 66" fill="none" stroke="{fg}" stroke-width="11" stroke-linecap="round" '
-        f'stroke-dasharray="{circ:.2f}" stroke-dashoffset="{dash_off:.2f}"/>'
-        f'<text x="66" y="54" text-anchor="middle" fill="#f8fafc" font-size="22" font-weight="800" font-family="ui-monospace,monospace">{auth:.0f}</text>'
-        f'<text x="66" y="69" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-weight="600" letter-spacing="0.08em">AUTHENTICITY</text>'
-        f'</svg>'
+        f'<div class="vl-panel">'
+        f'<div class="vl-vp-top">'
+        f'<span class="vl-badge vl-badge-{tone}">{html.escape(label)}</span>'
+        f'<span class="vl-muted vl-tab">{res.processing_ms} ms</span>'
         f'</div>'
-        f'<div class="vl-verdict-main">'
-        f'<div class="vl-verdict-head">'
-        f'<span class="vl-verdict-pill" style="color:{fg}!important;border-color:{fg}!important;">{headline}</span>'
-        f'<span class="vl-latency">{res.processing_ms} ms</span>'
+        f'<div class="vl-vp-score">'
+        f'<span class="vl-vp-num vl-tab vl-tone-{tone}">{risk_pct:.1f}%</span>'
+        f'<span class="vl-muted">risk score</span>'
         f'</div>'
-        f'<div class="vl-meter-labels"><span>0% Real</span><span>AI Risk <strong>{fake_pct:.1f}%</strong></span><span>100% Fake</span></div>'
-        f'<div class="vl-meter-track"><div class="vl-meter-fill" style="width:{max(2.0, fake_pct):.1f}%;background:{fg};"></div></div>'
-        f'<div class="vl-chips">{chips_html}</div>'
-        f'</div>'
-        f'</div>'
-        f'<div class="vl-kpi-row">'
-        f'<div class="vl-kpi"><span>AI Risk</span><strong>{fake_pct:.1f}%</strong></div>'
-        f'<div class="vl-kpi"><span>Confidence</span><strong>{res.confidence * 100:.0f}%</strong></div>'
-        f'<div class="vl-kpi"><span>Agreement</span><strong>{res.agreement_score * 100:.0f}%</strong></div>'
-        f'<div class="vl-kpi"><span>Risk Level</span><strong>{html.escape(res.risk_level.upper())}</strong></div>'
-        f'</div>'
-        f'<p class="vl-verdict-summary">{summary_esc}</p>'
-        f'{reasons_html}'
+        f'<p class="vl-vp-note">{html.escape(ESTIMATE_NOTE)}</p>'
+        f'<hr class="vl-hr"/>'
+        f'<div class="vl-vp-row"><span class="vl-muted">Model agreement</span><strong class="vl-tab">{html.escape(agree_text)}</strong></div>'
+        f'<div class="vl-vp-section"><div class="vl-vp-h">Model scores</div>{bars_html or "<span class=\"vl-muted\">None</span>"}</div>'
+        f'{failed_html}'
+        f'{warn_html}'
+        f'{meta_bits}'
         f'</div>'
     )
 
 
 def _format_details_md(res) -> str:
     lines: list[str] = []
-    all_models = res.model_scores + res.audio_model_scores
-    if all_models:
-        lines.append("### Neural Ensemble Scores")
-        lines.append("| Model | Track | AI Risk | Prediction | Latency |")
-        lines.append("|---|---|---:|---|---:|")
-        for m in all_models:
-            fp_str = f"{m.fake_probability * 100:.1f}%" if not m.error else "ERR"
-            lines.append(
-                f"| {m.display_name} | {m.modality.upper()} | {fp_str} | {m.predicted_label} | {m.latency_ms} ms |"
-            )
+    if res.temporal:
+        t = res.temporal
+        lines.append(
+            f"**Temporal summary:** {t.frames_sampled} frames sampled · "
+            f"{t.faces_detected_frames} with faces · Mean {t.mean_fake_prob * 100:.1f}% · "
+            f"P90 {t.p90_fake_prob * 100:.1f}% · Peak {t.max_fake_prob * 100:.1f}% at {t.peak_timestamp_sec:.1f}s · "
+            f"Flicker {t.temporal_flicker_score:.3f}"
+        )
         lines.append("")
 
     if res.image_forensics and res.image_forensics.indicators:
-        lines.append("### Classical Signal & Provenance Checks")
+        lines.append("### Signal checks")
         lines.append("| Check | Value | Status | Interpretation |")
-        lines.append("|---|---:|---|---|")
+        lines.append("| --- | ---: | --- | --- |")
         for ind in res.image_forensics.indicators:
             val_txt = f"{ind.value} {ind.unit}".strip()
-            lines.append(f"| {ind.name} | `{val_txt}` | {ind.status.upper()} | {ind.interpretation} |")
+            lines.append(f"| {ind.name} | `{val_txt}` | {ind.status.capitalize()} | {ind.interpretation} |")
         lines.append("")
 
     if res.audio_forensics and res.audio_forensics.indicators:
-        lines.append("### Acoustic Forensics Checks")
+        lines.append("### Acoustic checks")
         lines.append("| Check | Value | Status | Interpretation |")
-        lines.append("|---|---:|---|---|")
+        lines.append("| --- | ---: | --- | --- |")
         for ind in res.audio_forensics.indicators:
             val_txt = f"{ind.value} {ind.unit}".strip()
-            lines.append(f"| {ind.name} | `{val_txt}` | {ind.status.upper()} | {ind.interpretation} |")
+            lines.append(f"| {ind.name} | `{val_txt}` | {ind.status.capitalize()} | {ind.interpretation} |")
+        lines.append("")
+
+    if res.metadata and res.metadata.exif_tags:
+        lines.append("### Metadata / EXIF")
+        lines.append(METADATA_NOTE)
+        lines.append("")
+        lines.append("| Field | Value |")
+        lines.append("| --- | --- |")
+        for k, v in list(res.metadata.exif_tags.items())[:30]:
+            lines.append(f"| {k} | {str(v).replace('|', '/')} |")
         lines.append("")
 
     if res.findings:
-        lines.append("### Forensic Findings")
+        lines.append("### Findings")
         for f in res.findings:
-            lines.append(f"- **[{f.severity.upper()}] {f.title}** — {f.detail}")
-        lines.append("")
+            lines.append(f"- **{f.title}** ({f.source}) — {f.detail}")
 
-    lines.append(f"`SHA-256: {res.sha256_hash}`")
-    return "\n".join(lines)
+    return "\n".join(lines) or "No extra technical details recorded."
 
 
-def _guide_card_html(title: str, evidence_desc: str) -> str:
+def _empty_panel_html(title: str, note: str) -> str:
     return (
-        f'<div class="vl-guide">'
-        f'<div class="vl-guide-eyebrow">{html.escape(title)}</div>'
-        f'<div class="vl-guide-step"><span class="vl-step-num">01</span><div><strong>Verdict &amp; Risk Gauge</strong><span>Clear Likely Fake, Likely Real, or Uncertain call with separate Visual, Face, and Audio risk scores.</span></div></div>'
-        f'<div class="vl-guide-step"><span class="vl-step-num">02</span><div><strong>Forensic Visual Evidence</strong><span>{html.escape(evidence_desc)}</span></div></div>'
-        f'<div class="vl-guide-step"><span class="vl-step-num">03</span><div><strong>Audit-Ready PDF Report</strong><span>Export embedded evidence maps, model scores, and SHA-256 file integrity fingerprint.</span></div></div>'
-        f'<div class="vl-guide-foot">Runs on dedicated ZeroGPU inference · Temporary files auto-cleared in 30 min</div>'
+        f'<div class="vl-panel">'
+        f'<div class="vl-vp-h">{html.escape(title)}</div>'
+        f'<p class="vl-vp-note" style="margin-top:8px;">{html.escape(note)}</p>'
+        f'<hr class="vl-hr"/>'
+        f'<p class="vl-vp-note">{html.escape(ESTIMATE_NOTE)}</p>'
         f'</div>'
     )
+
+
+def _load_sample_image():
+    if SAMPLE_IMAGE_PATH.exists():
+        return str(SAMPLE_IMAGE_PATH)
+    raise gr.Error("Sample image is not bundled in this deployment.")
 
 
 @_gpu_decorator(30)
@@ -335,11 +347,10 @@ def analyze_image_ui(file_path: str | None, enable_saliency: bool, enable_faces:
     finally:
         db.close()
 
-    card = _render_verdict_card(res)
+    panel = _render_verdict_panel(res)
     md = _format_details_md(res)
-    annotated = _load_artifact_image(res.id, res.artifacts.get("annotated")) or _load_artifact_image(
-        res.id, res.artifacts.get("original")
-    )
+    orig = _load_artifact_image(res.id, res.artifacts.get("original"))
+    faces = _load_artifact_image(res.id, res.artifacts.get("annotated")) or orig
     heatmap = _load_artifact_image(res.id, res.artifacts.get("heatmap"))
     ela = _load_artifact_image(res.id, res.artifacts.get("ela"))
     fft = _load_artifact_image(res.id, res.artifacts.get("fft"))
@@ -348,10 +359,11 @@ def analyze_image_ui(file_path: str | None, enable_saliency: bool, enable_faces:
     return (
         gr.update(visible=False),
         gr.update(visible=True),
-        card,
+        panel,
         pdf_path,
         md,
-        annotated,
+        orig,
+        faces,
         heatmap,
         ela,
         fft,
@@ -376,17 +388,10 @@ def analyze_video_ui(file_path: str | None, max_frames: int, check_audio: bool):
     finally:
         db.close()
 
-    card = _render_verdict_card(res)
+    panel = _render_verdict_panel(res)
     md = _format_details_md(res)
     keyframes = []
     if res.temporal:
-        md = (
-            f"### Temporal Video Summary\n"
-            f"- Frames sampled: **{res.temporal.frames_sampled}** · Faces detected in: **{res.temporal.faces_detected_frames}** · "
-            f"Mean: **{res.temporal.mean_fake_prob * 100:.1f}%** · P90: **{res.temporal.p90_fake_prob * 100:.1f}%** · "
-            f"Peak: **{res.temporal.max_fake_prob * 100:.1f}%** at `{res.temporal.peak_timestamp_sec:.1f}s` · "
-            f"Flicker: `{res.temporal.temporal_flicker_score:.3f}`\n\n"
-        ) + md
         for kf in res.temporal.frames:
             if kf.keyframe_artifact:
                 im = _load_artifact_image(res.id, kf.keyframe_artifact)
@@ -403,7 +408,7 @@ def analyze_video_ui(file_path: str | None, max_frames: int, check_audio: bool):
     return (
         gr.update(visible=False),
         gr.update(visible=True),
-        card,
+        panel,
         pdf_path,
         md,
         timeline,
@@ -429,7 +434,7 @@ def analyze_audio_ui(file_path: str | None):
     finally:
         db.close()
 
-    card = _render_verdict_card(res)
+    panel = _render_verdict_panel(res)
     md = _format_details_md(res)
     spec = _load_artifact_image(res.id, res.artifacts.get("spectrogram"))
     wave = _load_artifact_image(res.id, res.artifacts.get("waveform"))
@@ -437,7 +442,7 @@ def analyze_audio_ui(file_path: str | None):
     return (
         gr.update(visible=False),
         gr.update(visible=True),
-        card,
+        panel,
         pdf_path,
         md,
         spec,
@@ -445,297 +450,373 @@ def analyze_audio_ui(file_path: str | None):
     )
 
 
+# Computed directly from MODEL_SPECS (never hand-typed)
+_ALL_SPECS = list(MODEL_SPECS.values())
+_TOTAL_MODELS = len(_ALL_SPECS)
+_VISION_MODELS = sum(1 for s in _ALL_SPECS if s.modality == "image")
+_AUDIO_MODELS = sum(1 for s in _ALL_SPECS if s.modality == "audio")
+_DEFAULT_MODELS = sum(1 for s in _ALL_SPECS if s.default_enabled)
+_NON_COMM_MODELS = sum(1 for s in _ALL_SPECS if NON_COMMERCIAL_RE.search(s.license))
+
 model_rows = [
     [
         s.display_name,
-        s.modality.upper(),
+        "Image / video" if s.modality == "image" else "Audio",
         s.architecture,
         f"{s.size_mb:.1f} MB",
-        s.license,
+        f"{s.license} (non-commercial)" if NON_COMMERCIAL_RE.search(s.license) else s.license,
         "Default" if s.default_enabled else "Optional",
     ]
-    for s in MODEL_SPECS.values()
+    for s in _ALL_SPECS
 ]
 
 CUSTOM_CSS = """
 :root {
-  --vl-bg: #05080f;
-  --vl-surface: #0b1120;
-  --vl-surface-2: #111a2e;
-  --vl-border: #1e2c45;
-  --vl-border-strong: #314669;
-  --vl-text: #f8fafc;
-  --vl-text-2: #cbd5e1;
-  --vl-muted: #94a3b8;
-  --vl-accent: #38bdf8;
+  --bg: #F3F5F7;
+  --surface: #FFFFFF;
+  --border: #D9DFE5;
+  --text: #16202A;
+  --muted: #566573;
+  --accent: #2447D8;
+  --accent-contrast: #FFFFFF;
+  --accent-tint: #EEF2FD;
+  --fake: #C0262D;
+  --fake-tint: #FCECEE;
+  --real: #17734A;
+  --real-tint: #E9F5EF;
+  --uncertain: #9A5B00;
+  --uncertain-tint: #FBF3E4;
+  --stage: #10151B;
+  --stage-border: #2A343F;
+  --stage-text: #E8EDF2;
+  --stage-muted: #9AA8B6;
+  --radius: 6px;
 }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F141A;
+    --surface: #171E26;
+    --border: #2A343F;
+    --text: #E8EDF2;
+    --muted: #9AA8B6;
+    --accent: #7C93FF;
+    --accent-contrast: #0F141A;
+    --accent-tint: #1E2740;
+    --fake: #FF7B80;
+    --fake-tint: #311D21;
+    --real: #4FC08D;
+    --real-tint: #162B24;
+    --uncertain: #E5A84B;
+    --uncertain-tint: #2D2518;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0F141A;
+  --surface: #171E26;
+  --border: #2A343F;
+  --text: #E8EDF2;
+  --muted: #9AA8B6;
+  --accent: #7C93FF;
+  --accent-contrast: #0F141A;
+  --accent-tint: #1E2740;
+  --fake: #FF7B80;
+  --fake-tint: #311D21;
+  --real: #4FC08D;
+  --real-tint: #162B24;
+  --uncertain: #E5A84B;
+  --uncertain-tint: #2D2518;
+}
+
 html, body, .gradio-container {
-  background:
-    radial-gradient(ellipse 80% 42% at 50% -8%, rgba(56,189,248,0.14), transparent 65%),
-    var(--vl-bg) !important;
-  color: var(--vl-text) !important;
-  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif !important;
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif !important;
+  font-size: 15px !important;
 }
+
 .gradio-container {
-  max-width: 1180px !important;
+  max-width: 1280px !important;
   margin: 0 auto !important;
-  padding: 20px 20px 32px 20px !important;
+  padding: 16px 24px 40px 24px !important;
 }
+
 footer { display: none !important; }
 
-/* Override Gradio panels/blocks into sleek enterprise obsidian surfaces */
+/* Flat borders, 6px radius, no shadows/gradients */
 .gr-box, .gr-panel, .gr-form, .block, .form {
-  background: var(--vl-surface) !important;
-  border-color: var(--vl-border) !important;
-  color: var(--vl-text) !important;
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
 }
-.tab-nav, [role="tablist"] {
-  border-bottom: 1px solid var(--vl-border) !important;
-  gap: 6px !important;
-  margin-bottom: 16px !important;
+
+/* Remove nested panel feel inside tabs */
+.tabitem {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 16px 0 0 0 !important;
 }
+
+[role="tablist"], .tab-nav {
+  border-bottom: 1px solid var(--border) !important;
+  background: transparent !important;
+  gap: 4px !important;
+}
+
 [role="tablist"] button {
   background: transparent !important;
-  color: var(--vl-muted) !important;
-  border: 1px solid transparent !important;
-  border-radius: 8px 8px 0 0 !important;
-  padding: 10px 18px !important;
-  font-weight: 600 !important;
-  font-size: 0.88rem !important;
+  color: var(--muted) !important;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  padding: 10px 14px !important;
+  font-weight: 500 !important;
+  font-size: 14px !important;
+  box-shadow: none !important;
 }
-[role="tablist"] button:hover { color: var(--vl-text) !important; }
+
+[role="tablist"] button:hover { color: var(--text) !important; }
 [role="tablist"] button[aria-selected="true"],
 [role="tablist"] button.selected {
-  color: var(--vl-accent) !important;
-  border-bottom: 2px solid var(--vl-accent) !important;
-  background: rgba(56,189,248,0.08) !important;
+  color: var(--text) !important;
+  border-bottom: 2px solid var(--accent) !important;
 }
+
 button.primary, button.lg.primary {
-  background: linear-gradient(135deg, #0ea5e9 0%, #38bdf8 100%) !important;
-  color: #04101b !important;
-  border: 1px solid rgba(125,211,252,0.5) !important;
-  font-weight: 700 !important;
-  border-radius: 10px !important;
-  letter-spacing: -0.01em !important;
-  box-shadow: 0 8px 24px -10px rgba(56,189,248,0.65) !important;
+  background: var(--accent) !important;
+  color: var(--accent-contrast) !important;
+  border: 1px solid var(--accent) !important;
+  border-radius: var(--radius) !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
 }
-button.primary:hover { filter: brightness(1.08) !important; }
-label, .label-wrap, span[data-testid="block-info"], .prose, .markdown-body {
-  color: var(--vl-text-2) !important;
-}
-.prose h1, .prose h2, .prose h3, .prose strong { color: var(--vl-text) !important; }
-.prose table { border-color: var(--vl-border) !important; width: 100% !important; }
-.prose th { background: var(--vl-surface-2) !important; color: var(--vl-text) !important; border-color: var(--vl-border) !important; }
-.prose td { color: var(--vl-text-2) !important; border-color: var(--vl-border) !important; }
-.prose code { background: var(--vl-surface-2) !important; color: #7dd3fc !important; padding: 1px 5px; border-radius: 4px; }
 
-/* Custom Enterprise Header */
-.vl-nav {
+button.secondary {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: none !important;
+}
+
+.vl-header-bar {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0 16px 0;
+  margin-bottom: 8px;
+}
+
+.vl-brand {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  background: rgba(11,17,32,0.88) !important;
-  border: 1px solid var(--vl-border) !important;
-  border-radius: 14px;
-  padding: 16px 22px;
-  margin-bottom: 14px;
-  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 20px 44px -26px rgba(0,0,0,0.9);
-}
-.vl-brand { display: flex; align-items: center; gap: 12px; }
-.vl-brand h1 {
-  margin: 0 !important;
-  font-size: 1.38rem !important;
-  font-weight: 700 !important;
-  color: #f8fafc !important;
-  letter-spacing: -0.025em;
-  line-height: 1.1;
-}
-.vl-brand-sub {
-  margin: 3px 0 0 0 !important;
-  font-size: 0.84rem !important;
-  color: #94a3b8 !important;
-}
-.vl-nav-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.vl-live-pill {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 0.72rem !important; font-weight: 600 !important;
-  color: #34d399 !important; background: rgba(16,185,129,0.12) !important;
-  border: 1px solid rgba(52,211,153,0.35) !important;
-  padding: 5px 11px; border-radius: 999px;
-}
-.vl-dot {
-  width: 7px; height: 7px; border-radius: 999px; background: #34d399;
-  box-shadow: 0 0 8px #34d399;
-}
-.vl-nav-cta {
-  display: inline-flex; align-items: center;
-  padding: 7px 14px; border-radius: 9px;
-  border: 1px solid var(--vl-border-strong) !important;
-  background: var(--vl-surface-2) !important;
-  color: #f8fafc !important;
-  font-size: 0.8rem !important; font-weight: 600 !important;
-  text-decoration: none !important;
-}
-.vl-nav-cta:hover { border-color: var(--vl-accent) !important; color: var(--vl-accent) !important; }
-
-/* Metrics Ribbon */
-.vl-ribbon {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  margin-bottom: 18px;
-}
-@media (max-width: 720px) { .vl-ribbon { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.vl-rib-item {
-  background: var(--vl-surface) !important;
-  border: 1px solid var(--vl-border) !important;
-  border-radius: 10px;
-  padding: 10px 14px;
-}
-.vl-rib-item strong { display: block; font-size: 0.86rem !important; color: #f8fafc !important; }
-.vl-rib-item span { font-size: 0.72rem !important; color: #94a3b8 !important; }
-
-/* Empty-State Guide Card */
-.vl-guide {
-  background: linear-gradient(180deg, rgba(17,26,46,0.92), rgba(11,17,32,0.96)) !important;
-  border: 1px solid var(--vl-border) !important;
-  border-radius: 14px;
-  padding: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.vl-guide-eyebrow {
-  font-size: 0.7rem !important; font-weight: 700 !important;
-  text-transform: uppercase; letter-spacing: 0.09em; color: #38bdf8 !important;
-}
-.vl-guide-step { display: flex; gap: 13px; align-items: flex-start; }
-.vl-step-num {
-  font-family: ui-monospace, monospace;
-  font-size: 0.74rem !important; font-weight: 700 !important;
-  color: #38bdf8 !important; background: rgba(56,189,248,0.12) !important;
-  border: 1px solid rgba(56,189,248,0.3) !important;
-  border-radius: 8px; padding: 4px 8px; flex-shrink: 0;
-}
-.vl-guide-step strong { display: block; font-size: 0.9rem !important; color: #f8fafc !important; margin-bottom: 2px; }
-.vl-guide-step span { font-size: 0.8rem !important; color: #94a3b8 !important; line-height: 1.45; }
-.vl-guide-foot {
-  border-top: 1px solid var(--vl-border); padding-top: 11px;
-  font-size: 0.74rem !important; color: #64748b !important;
 }
 
-/* Executive Verdict Card */
-.vl-verdict {
-  border: 1px solid var(--vl-border);
-  border-radius: 14px;
-  padding: 18px;
-  margin-bottom: 10px;
-}
-.vl-verdict-top {
-  display: flex;
-  gap: 16px;
+.vl-brand-mark {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-}
-.vl-gauge-box {
-  background: rgba(5,8,15,0.55) !important;
-  border: 1px solid rgba(148,163,184,0.18);
-  border-radius: 12px;
-  padding: 6px 10px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-contrast);
   flex-shrink: 0;
 }
-.vl-verdict-main { flex: 1; min-width: 210px; }
-.vl-verdict-head {
-  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-.vl-verdict-pill {
-  font-size: 0.78rem !important; font-weight: 800 !important;
-  letter-spacing: 0.05em; padding: 4px 11px; border-radius: 999px;
-  border: 1.5px solid currentColor; background: rgba(5,8,15,0.65) !important;
-}
-.vl-latency { font-family: ui-monospace, monospace; font-size: 0.74rem !important; color: #94a3b8 !important; }
-.vl-meter-labels {
-  display: flex; justify-content: space-between;
-  font-size: 0.7rem !important; color: #94a3b8 !important; margin-bottom: 5px;
-}
-.vl-meter-labels strong { color: #f8fafc !important; font-family: ui-monospace, monospace; }
-.vl-meter-track {
-  width: 100%; height: 9px; background: rgba(5,8,15,0.7) !important;
-  border: 1px solid rgba(148,163,184,0.2); border-radius: 999px; overflow: hidden;
-}
-.vl-meter-fill { height: 100%; border-radius: 999px; }
-.vl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.vl-chip {
-  font-size: 0.73rem !important; color: #cbd5e1 !important;
-  background: rgba(5,8,15,0.6) !important;
-  border: 1px solid rgba(148,163,184,0.22);
-  border-radius: 7px; padding: 3px 9px;
-}
-.vl-kpi-row {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px; margin: 14px 0 10px 0;
-}
-@media (max-width: 640px) { .vl-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.vl-kpi {
-  background: rgba(5,8,15,0.5) !important;
-  border: 1px solid rgba(148,163,184,0.16);
-  border-radius: 9px; padding: 8px 10px; text-align: center;
-}
-.vl-kpi span { display: block; font-size: 0.66rem !important; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8 !important; }
-.vl-kpi strong { font-size: 0.98rem !important; font-family: ui-monospace, monospace; color: #f8fafc !important; }
-.vl-verdict-summary { margin: 0 !important; font-size: 0.84rem !important; color: #e2e8f0 !important; line-height: 1.45; }
-.vl-reasons { margin: 9px 0 0 0 !important; padding-left: 18px !important; font-size: 0.8rem !important; color: #cbd5e1 !important; line-height: 1.45; }
-.vl-reasons li { margin-bottom: 3px; }
 
-.vl-section-label {
-  font-size: 0.72rem !important; font-weight: 700 !important;
-  text-transform: uppercase; letter-spacing: 0.08em; color: #38bdf8 !important;
-  margin: 14px 0 8px 0;
+.vl-brand-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text) !important;
 }
+
+.vl-hero-row {
+  padding: 16px 0 8px 0;
+}
+
+.vl-hero-h1 {
+  margin: 0 !important;
+  font-size: clamp(1.75rem, 3.2vw, 2.5rem) !important;
+  font-weight: 600 !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.02em;
+  color: var(--text) !important;
+}
+
+.vl-hero-sub {
+  margin: 8px 0 0 0 !important;
+  font-size: 16px !important;
+  line-height: 1.5 !important;
+  color: var(--muted) !important;
+  max-width: 720px;
+}
+
+/* Verdict panel */
+.vl-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+
+.vl-vp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vl-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+}
+
+.vl-badge-fake { border-color: var(--fake); background: var(--fake-tint); color: var(--fake) !important; }
+.vl-badge-real { border-color: var(--real); background: var(--real-tint); color: var(--real) !important; }
+.vl-badge-uncertain { border-color: var(--uncertain); background: var(--uncertain-tint); color: var(--uncertain) !important; }
+
+.vl-vp-score {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.vl-vp-num { font-size: 32px; font-weight: 600; line-height: 1; }
+.vl-vp-note { font-size: 13px; color: var(--muted) !important; margin: 6px 0 0 0 !important; line-height: 1.45; }
+.vl-hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+.vl-vp-row { display: flex; justify-content: space-between; font-size: 14px; color: var(--text) !important; }
+.vl-vp-section { margin-top: 14px; }
+.vl-vp-h { font-size: 14px; font-weight: 600; color: var(--text) !important; margin-bottom: 8px; }
+.vl-vp-meta { font-size: 12px; line-height: 1.5; color: var(--text) !important; word-break: break-all; }
+
+.vl-bar-row { margin-bottom: 10px; }
+.vl-bar-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; color: var(--text) !important; }
+.vl-bar-track { height: 6px; width: 100%; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+.vl-bar-fill { height: 100%; }
+.vl-fill-fake { background: var(--fake); }
+.vl-fill-real { background: var(--real); }
+.vl-fill-uncertain { background: var(--uncertain); }
+
+.vl-tone-fake { color: var(--fake) !important; }
+.vl-tone-real { color: var(--real) !important; }
+.vl-tone-uncertain { color: var(--uncertain) !important; }
+.vl-muted { color: var(--muted) !important; }
+.vl-tab { font-variant-numeric: tabular-nums lining-nums; }
+.vl-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace !important; font-size: 12px; }
+
+.vl-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted) !important; line-height: 1.5; }
+.vl-list li { margin-bottom: 4px; }
+.vl-list strong { color: var(--text) !important; }
+
+/* Dark stage for visual evidence (both themes) */
+.vl-stage-wrap {
+  background: var(--stage) !important;
+  border: 1px solid var(--stage-border) !important;
+  border-radius: var(--radius) !important;
+  padding: 12px !important;
+}
+.vl-stage-wrap .block {
+  background: var(--stage) !important;
+  border-color: var(--stage-border) !important;
+  color: var(--stage-text) !important;
+}
+.vl-stage-wrap label, .vl-stage-wrap span { color: var(--stage-muted) !important; }
+.vl-stage-caption { font-size: 13px; color: var(--stage-muted) !important; margin: 6px 0 0 0 !important; line-height: 1.4; }
+.vl-stage-caption strong { color: var(--stage-text) !important; }
+
+.vl-stat-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.vl-stat-cell {
+  padding: 12px 16px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.vl-stat-cell span { display: block; font-size: 13px; color: var(--muted) !important; }
+.vl-stat-cell strong { display: block; font-size: 20px; font-weight: 600; color: var(--text) !important; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+.vl-notice {
+  border: 1px solid var(--uncertain);
+  background: var(--uncertain-tint);
+  color: var(--text) !important;
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
 .vl-footer {
-  margin-top: 24px;
-  padding: 14px 4px 0 4px;
-  border-top: 1px solid var(--vl-border);
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
-  font-size: 0.76rem !important;
-  color: #64748b !important;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted) !important;
 }
-.vl-footer a { color: #38bdf8 !important; text-decoration: none; }
+.vl-footer a { color: var(--accent) !important; text-decoration: none; }
+.prose table { width: 100% !important; font-size: 14px !important; border-collapse: collapse !important; }
+.prose th, .prose td { border: 1px solid var(--border) !important; padding: 8px 12px !important; color: var(--text) !important; }
+.prose th { background: var(--bg) !important; font-weight: 500 !important; color: var(--muted) !important; }
+.prose code { font-family: 'IBM Plex Mono', monospace !important; font-size: 13px !important; background: var(--bg) !important; color: var(--text) !important; padding: 1px 5px; border-radius: 4px; }
 """
 
 theme = gr.themes.Base(
-    primary_hue="sky",
+    primary_hue="blue",
     neutral_hue="slate",
-    radius_size="md",
-    font=[gr.themes.GoogleFont("Inter"), "ui-sans-serif", "system-ui"],
-    font_mono=[gr.themes.GoogleFont("JetBrains Mono"), "ui-monospace", "monospace"],
+    radius_size="sm",
+    font=[gr.themes.GoogleFont("IBM Plex Sans"), "system-ui", "sans-serif"],
+    font_mono=[gr.themes.GoogleFont("IBM Plex Mono"), "ui-monospace", "monospace"],
 ).set(
-    body_background_fill="#05080f",
-    body_text_color="#f8fafc",
-    block_background_fill="#0b1120",
-    block_border_color="#1e2c45",
-    block_label_background_fill="#111a2e",
-    block_label_text_color="#cbd5e1",
-    block_title_text_color="#f8fafc",
-    input_background_fill="#111a2e",
-    input_border_color="#1e2c45",
-    button_secondary_background_fill="#111a2e",
-    button_secondary_text_color="#f1f5f9",
-    button_secondary_border_color="#314669",
-    table_even_background_fill="#0b1120",
-    table_odd_background_fill="#0f172a",
-    table_border_color="#1e2c45",
+    body_background_fill="var(--bg)",
+    body_text_color="var(--text)",
+    block_background_fill="var(--surface)",
+    block_border_color="var(--border)",
+    block_label_background_fill="var(--bg)",
+    block_label_text_color="var(--muted)",
+    block_title_text_color="var(--text)",
+    input_background_fill="var(--surface)",
+    input_border_color="var(--border)",
+    button_secondary_background_fill="var(--surface)",
+    button_secondary_text_color="var(--text)",
+    button_secondary_border_color="var(--border)",
+    table_even_background_fill="var(--surface)",
+    table_odd_background_fill="var(--bg)",
+    table_border_color="var(--border)",
 )
+
+_THEME_TOGGLE_JS = """
+() => {
+  const root = document.documentElement;
+  const cur = root.getAttribute('data-theme');
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const resolved = cur === 'dark' || cur === 'light' ? cur : (prefersDark ? 'dark' : 'light');
+  const next = resolved === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  try { localStorage.setItem('vl-theme', next); } catch (e) {}
+  return next === 'dark' ? 'Light theme' : 'Dark theme';
+}
+"""
 
 _blocks_params = inspect.signature(gr.Blocks.__init__).parameters
 _launch_params = inspect.signature(gr.Blocks.launch).parameters
-_blocks_kwargs = {"title": "VeriLens AI — Deepfake Forensics Studio"}
+_blocks_kwargs = {"title": "VeriLens AI — Deepfake forensics"}
 _launch_kwargs = {"server_name": "0.0.0.0", "server_port": int(os.environ.get("PORT", "7860"))}
 if "theme" in _blocks_params:
     _blocks_kwargs["theme"] = theme
@@ -747,26 +828,30 @@ elif "css" in _launch_params:
     _launch_kwargs["css"] = CUSTOM_CSS
 
 with gr.Blocks(**_blocks_kwargs) as demo:
+    # Header bar with theme toggle
+    with gr.Row(elem_classes=["vl-header-bar"]):
+        with gr.Column(scale=5, min_width=220):
+            gr.HTML(
+                '<div class="vl-brand">'
+                '<span class="vl-brand-mark" aria-hidden="true">'
+                '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+                '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'
+                '<path d="m9 12 2 2 4-4"/>'
+                '</svg>'
+                '</span>'
+                '<span class="vl-brand-name">VeriLens AI</span>'
+                '</div>'
+            )
+        with gr.Column(scale=2, min_width=180):
+            theme_btn = gr.Button("Toggle theme", variant="secondary", size="sm")
+
+    theme_btn.click(fn=None, inputs=None, outputs=[theme_btn], js=_THEME_TOGGLE_JS)
+
+    # Compact hero header
     gr.HTML(
-        '<div class="vl-nav">'
-        '<div class="vl-brand">'
-        '<svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">'
-        '<rect width="38" height="38" rx="10" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="1.2"/>'
-        '<path d="M19 8.5L28 12.2V18.8C28 24.4 24.1 29.1 19 30.8C13.9 29.1 10 24.4 10 18.8V12.2L19 8.5Z" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"/>'
-        '<path d="M15.2 19.2L17.9 21.9L23.2 16.4" fill="none" stroke="#f8fafc" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>'
-        '</svg>'
-        '<div><h1>VeriLens AI</h1><p class="vl-brand-sub">Multimodal deepfake verification for images, video, and voice</p></div>'
-        '</div>'
-        '<div class="vl-nav-right">'
-        '<span class="vl-live-pill"><span class="vl-dot"></span>ZeroGPU Live</span>'
-        '<a class="vl-nav-cta" href="https://github.com/Anurag637/Deepfake-Detection" target="_blank" rel="noreferrer">Full SaaS &amp; API on GitHub →</a>'
-        '</div>'
-        '</div>'
-        '<div class="vl-ribbon">'
-        '<div class="vl-rib-item"><strong>7 Open-Weight Detectors</strong><span>4 Vision + 3 Audio Ensemble</span></div>'
-        '<div class="vl-rib-item"><strong>Visual Proof Maps</strong><span>Saliency · ELA · FFT · Noise</span></div>'
-        '<div class="vl-rib-item"><strong>Temporal Video Check</strong><span>Face Tracking + Timeline Chart</span></div>'
-        '<div class="vl-rib-item"><strong>Audit Export &amp; Privacy</strong><span>SHA-256 PDF · 30m Auto-Delete</span></div>'
+        '<div class="vl-hero-row">'
+        '<h1 class="vl-hero-h1">Check if an image, video or voice is fake</h1>'
+        f'<p class="vl-hero-sub">Open-weight vision and audio ensembles paired with classical signal checks. {html.escape(ESTIMATE_NOTE)}</p>'
         '</div>'
     )
 
@@ -774,46 +859,66 @@ with gr.Blocks(**_blocks_kwargs) as demo:
         # ---------------- IMAGE ----------------
         with gr.Tab("Image"):
             with gr.Row():
-                with gr.Column(scale=1):
-                    img_in = gr.Image(type="filepath", label="Upload image (JPG, PNG, WEBP · max 15 MB)")
+                with gr.Column(scale=3):
+                    img_in = gr.Image(type="filepath", label="Image (JPG, PNG, WEBP, BMP · max 15 MB)")
                     with gr.Accordion("Advanced options", open=False):
-                        chk_sal = gr.Checkbox(value=True, label="Highlight suspicious regions (saliency heatmap)")
-                        chk_faces = gr.Checkbox(value=True, label="Detect and re-score faces separately")
-                    btn_img = gr.Button("Analyze image", variant="primary", size="lg")
-                with gr.Column(scale=1):
-                    img_guide = gr.HTML(
-                        _guide_card_html(
-                            "Image Forensics Pipeline",
-                            "Face annotations, AI-attention heatmap, JPEG compression (ELA), 2D FFT spectrum & sensor noise residual.",
+                        chk_sal = gr.Checkbox(value=True, label="Generate saliency heatmap")
+                        chk_faces = gr.Checkbox(value=True, label="Detect and score isolated face crops")
+                    with gr.Row():
+                        btn_img = gr.Button("Analyze file", variant="primary", size="lg")
+                        btn_sample = gr.Button(
+                            "Load sample",
+                            variant="secondary",
+                            size="lg",
+                            visible=SAMPLE_IMAGE_PATH.exists(),
+                        )
+                with gr.Column(scale=2):
+                    img_empty = gr.HTML(
+                        _empty_panel_html(
+                            "Verdict",
+                            "Upload an image (or load the sample test portrait) and click Analyze file to inspect risk score, model agreement, per-model scores, warnings, and PDF report.",
                         )
                     )
                     with gr.Group(visible=False) as img_result_top:
-                        img_card = gr.HTML()
-                        img_pdf = gr.File(label="Download Forensic PDF Report")
+                        img_panel = gr.HTML()
+                        img_pdf = gr.File(label="Download PDF report")
 
             with gr.Group(visible=False) as img_result_details:
-                gr.HTML('<div class="vl-section-label">Visual Forensic Evidence</div>')
-                with gr.Row():
-                    img_ann = gr.Image(label="Faces & framing", interactive=False)
-                    img_hm = gr.Image(label="Suspicious regions heatmap", interactive=False)
-                with gr.Row():
-                    img_ela = gr.Image(label="Compression map (ELA)", interactive=False)
-                    img_fft = gr.Image(label="Frequency spectrum (FFT)", interactive=False)
-                with gr.Row():
-                    img_noise = gr.Image(label="Noise residual map", interactive=False)
-                with gr.Accordion("Technical breakdown & signal checks", open=False):
+                with gr.Group(elem_classes=["vl-stage-wrap"]):
+                    with gr.Tabs():
+                        with gr.Tab("Original"):
+                            img_orig = gr.Image(show_label=False, interactive=False)
+                            gr.HTML('<p class="vl-stage-caption"><strong>Original:</strong> Baseline resized image. Limit: re-encoding or screenshots remove subtle pixels before upload.</p>')
+                        with gr.Tab("Faces"):
+                            img_faces = gr.Image(show_label=False, interactive=False)
+                            gr.HTML('<p class="vl-stage-caption"><strong>Faces:</strong> Detected face crops scored separately for localized edits. Limit: missed or angled faces are not scored individually.</p>')
+                        with gr.Tab("Heatmap"):
+                            img_hm = gr.Image(show_label=False, interactive=False)
+                            gr.HTML('<p class="vl-stage-caption"><strong>Heatmap:</strong> Gradient-times-input sensitivity map. Limit: marks where the model looked, not guaranteed tampering.</p>')
+                        with gr.Tab("ELA"):
+                            img_ela = gr.Image(show_label=False, interactive=False)
+                            gr.HTML('<p class="vl-stage-caption"><strong>ELA:</strong> JPEG re-compression difference map. Limit: repeated social-media saves flatten contrast and create false highlights.</p>')
+                        with gr.Tab("FFT"):
+                            img_fft = gr.Image(show_label=False, interactive=False)
+                            gr.HTML('<p class="vl-stage-caption"><strong>FFT:</strong> 2D Fourier magnitude spectrum checking periodic upsampling. Limit: natural fabrics and moire also form bright peaks.</p>')
+                        with gr.Tab("Noise"):
+                            img_noise = gr.Image(show_label=False, interactive=False)
+                            gr.HTML('<p class="vl-stage-caption"><strong>Noise:</strong> High-pass sensor noise residual. Limit: denoising, smoothing, or portrait blur can mimic synthetic smoothness.</p>')
+                with gr.Accordion("Details: metadata, signal checks, and findings", open=False):
                     img_md = gr.Markdown()
 
+            btn_sample.click(_load_sample_image, inputs=None, outputs=[img_in])
             btn_img.click(
                 analyze_image_ui,
                 inputs=[img_in, chk_sal, chk_faces],
                 outputs=[
-                    img_guide,
+                    img_empty,
                     img_result_top,
-                    img_card,
+                    img_panel,
                     img_pdf,
                     img_md,
-                    img_ann,
+                    img_orig,
+                    img_faces,
                     img_hm,
                     img_ela,
                     img_fft,
@@ -824,42 +929,43 @@ with gr.Blocks(**_blocks_kwargs) as demo:
         # ---------------- VIDEO ----------------
         with gr.Tab("Video"):
             with gr.Row():
-                with gr.Column(scale=1):
-                    vid_in = gr.Video(label="Upload short video (MP4, WEBM, MOV · max 80 MB)")
+                with gr.Column(scale=3):
+                    vid_in = gr.Video(label="Video (MP4, WEBM, MOV, AVI, MKV · max 80 MB)")
                     with gr.Accordion("Advanced options", open=False):
-                        vid_frames = gr.Slider(4, 24, value=10, step=2, label="Frames to sample")
-                        vid_audio = gr.Checkbox(value=True, label="Also check embedded audio track for voice cloning")
-                    btn_vid = gr.Button("Analyze video", variant="primary", size="lg")
-                with gr.Column(scale=1):
-                    vid_guide = gr.HTML(
-                        _guide_card_html(
-                            "Multimodal Video Pipeline",
-                            "Temporal manipulation timeline chart, peak-risk annotated frame, saliency heatmap, audio spectrogram & keyframes.",
+                        vid_frames = gr.Slider(4, 24, value=10, step=2, label="Sampled frames")
+                        vid_audio = gr.Checkbox(value=True, label="Analyze embedded audio track")
+                    btn_vid = gr.Button("Analyze file", variant="primary", size="lg")
+                with gr.Column(scale=2):
+                    vid_empty = gr.HTML(
+                        _empty_panel_html(
+                            "Verdict",
+                            "Upload a short video to score sampled frames, isolated faces, temporal risk curve, and any embedded audio track.",
                         )
                     )
                     with gr.Group(visible=False) as vid_result_top:
-                        vid_card = gr.HTML()
-                        vid_pdf = gr.File(label="Download Forensic PDF Report")
+                        vid_panel = gr.HTML()
+                        vid_pdf = gr.File(label="Download PDF report")
 
             with gr.Group(visible=False) as vid_result_details:
-                gr.HTML('<div class="vl-section-label">Temporal Risk Timeline &amp; Evidence</div>')
-                vid_timeline = gr.Image(label="Frame-by-frame risk timeline", interactive=False)
-                with gr.Row():
-                    vid_ann = gr.Image(label="Peak-risk keyframe (faces)", interactive=False)
-                    vid_hm = gr.Image(label="Keyframe saliency heatmap", interactive=False)
-                with gr.Row():
-                    vid_spec = gr.Image(label="Embedded audio spectrogram", interactive=False)
-                    vid_gallery = gr.Gallery(label="Sampled timeline frames", columns=3, height="auto")
-                with gr.Accordion("Technical breakdown & temporal stats", open=False):
+                with gr.Group(elem_classes=["vl-stage-wrap"]):
+                    vid_timeline = gr.Image(label="Risk score timeline", interactive=False)
+                    with gr.Row():
+                        vid_ann = gr.Image(label="Peak-risk frame (faces)", interactive=False)
+                        vid_hm = gr.Image(label="Peak-risk frame heatmap", interactive=False)
+                    with gr.Row():
+                        vid_spec = gr.Image(label="Embedded audio spectrogram", interactive=False)
+                        vid_gallery = gr.Gallery(label="Sampled keyframes", columns=3, height="auto")
+                    gr.HTML('<p class="vl-stage-caption"><strong>Video timeline:</strong> Samples frames across the clip and scores face crops separately. Limit: edits between sampled frames or heavy motion blur can be missed.</p>')
+                with gr.Accordion("Details: temporal stats, checks, and findings", open=False):
                     vid_md = gr.Markdown()
 
             btn_vid.click(
                 analyze_video_ui,
                 inputs=[vid_in, vid_frames, vid_audio],
                 outputs=[
-                    vid_guide,
+                    vid_empty,
                     vid_result_top,
-                    vid_card,
+                    vid_panel,
                     vid_pdf,
                     vid_md,
                     vid_timeline,
@@ -873,35 +979,36 @@ with gr.Blocks(**_blocks_kwargs) as demo:
         # ---------------- AUDIO ----------------
         with gr.Tab("Audio"):
             with gr.Row():
-                with gr.Column(scale=1):
-                    aud_in = gr.Audio(type="filepath", label="Upload audio (WAV, MP3, FLAC, M4A, OGG · max 40 MB)")
-                    btn_aud = gr.Button("Analyze audio", variant="primary", size="lg")
-                with gr.Column(scale=1):
-                    aud_guide = gr.HTML(
-                        _guide_card_html(
-                            "3-Model Audio Ensemble",
-                            "AST-ASVspoof5 + XLSR-53 multilingual (incl. Hindi & modern TTS) + Wav2Vec2-v2, Mel-scale spectrogram & waveform.",
+                with gr.Column(scale=3):
+                    aud_in = gr.Audio(type="filepath", label="Audio (WAV, MP3, FLAC, M4A, OGG, AAC, OPUS · max 40 MB)")
+                    btn_aud = gr.Button("Analyze file", variant="primary", size="lg")
+                with gr.Column(scale=2):
+                    aud_empty = gr.HTML(
+                        _empty_panel_html(
+                            "Verdict",
+                            "Upload an audio clip to evaluate 4-second windows at 16 kHz mono across AST-ASVspoof5, XLSR-53, and Wav2Vec2-v2.",
                         )
                     )
                     with gr.Group(visible=False) as aud_result_top:
-                        aud_card = gr.HTML()
-                        aud_pdf = gr.File(label="Download Forensic PDF Report")
+                        aud_panel = gr.HTML()
+                        aud_pdf = gr.File(label="Download PDF report")
 
             with gr.Group(visible=False) as aud_result_details:
-                gr.HTML('<div class="vl-section-label">Spectral &amp; Waveform Evidence</div>')
-                with gr.Row():
-                    aud_spec = gr.Image(label="Log-Mel spectrogram (Mel-scale Hz)", interactive=False)
-                    aud_wave = gr.Image(label="Waveform risk regions", interactive=False)
-                with gr.Accordion("Technical breakdown & acoustic checks", open=False):
+                with gr.Group(elem_classes=["vl-stage-wrap"]):
+                    with gr.Row():
+                        aud_spec = gr.Image(label="Log-Mel spectrogram (Mel-scale Hz)", interactive=False)
+                        aud_wave = gr.Image(label="Waveform with risk windows", interactive=False)
+                    gr.HTML('<p class="vl-stage-caption"><strong>Spectrogram and waveform:</strong> Frequency energy and amplitude envelope over time. Limit: low-bitrate codecs, noisy rooms, or background music distort speech cues.</p>')
+                with gr.Accordion("Details: acoustic checks and findings", open=False):
                     aud_md = gr.Markdown()
 
             btn_aud.click(
                 analyze_audio_ui,
                 inputs=[aud_in],
                 outputs=[
-                    aud_guide,
+                    aud_empty,
                     aud_result_top,
-                    aud_card,
+                    aud_panel,
                     aud_pdf,
                     aud_md,
                     aud_spec,
@@ -909,33 +1016,69 @@ with gr.Blocks(**_blocks_kwargs) as demo:
                 ],
             ).success(lambda: gr.update(visible=True), outputs=aud_result_details)
 
-        # ---------------- MODELS & INFO ----------------
-        with gr.Tab("Models & Info"):
+        # ---------------- HOW IT WORKS ----------------
+        with gr.Tab("How it works"):
             gr.Markdown(
-                "### Open-Weight Detection Stack\n"
-                "VeriLens AI combines six diverse open-source neural architectures with classical image/audio forensics. "
-                "No single model is infallible — ensemble agreement highlights uncertainty honestly.\n\n"
-                "*Tip: Sign in to a free Hugging Face account for a larger daily ZeroGPU quota.*"
+                "### Five-stage pipeline\n"
+                "1. **Ingest and validate** — Checks file format, upload size, Pillow verification, and pixel safety cap (25M px). Computes SHA-256 on uploaded bytes.\n"
+                "2. **Face and frame extraction** — Detects faces with OpenCV YuNet (Haar fallback on OpenCV 4.x) and decodes video/audio via PyAV.\n"
+                "3. **Neural ensemble scoring** — Scores full images/frames, isolated face crops, and overlapping 4-second audio windows at 16 kHz mono.\n"
+                "4. **Classical forensic checks** — Computes ELA, 2D FFT spectrum, noise residual statistics, acoustic indicators, EXIF tags, AI software markers, and C2PA header-byte hints.\n"
+                f"5. **Estimate and report** — Returns `Likely fake`, `Likely real`, or `Uncertain` with model agreement, warnings, and PDF export. {ESTIMATE_NOTE}\n\n"
+                "### When results are unreliable\n"
+                "- Heavily re-compressed social-media images, screenshots, low resolution, or dark/blurry frames.\n"
+                "- Newer generative models released after the open-weight detectors were trained.\n"
+                "- Short audio clips under 2 seconds, noisy environments, music beds, or narrow-band phone audio.\n"
+                "- Cases where active models disagree sharply (marked **Uncertain**).\n\n"
+                "### Privacy and retention\n"
+                "Files processed on this Space are written to temporary storage (`/tmp`) during analysis and automatically cleaned up after 30 minutes. Do not upload confidential or sensitive material to a public Space."
+            )
+
+        # ---------------- MODELS ----------------
+        with gr.Tab("Models"):
+            gr.HTML(
+                f'<div class="vl-stat-strip">'
+                f'<div class="vl-stat-cell"><span>Total registered</span><strong>{_TOTAL_MODELS}</strong></div>'
+                f'<div class="vl-stat-cell"><span>Vision models</span><strong>{_VISION_MODELS}</strong></div>'
+                f'<div class="vl-stat-cell"><span>Audio models</span><strong>{_AUDIO_MODELS}</strong></div>'
+                f'<div class="vl-stat-cell"><span>Enabled by default</span><strong>{_DEFAULT_MODELS}</strong></div>'
+                f'<div class="vl-stat-cell"><span>Non-commercial</span><strong>{_NON_COMM_MODELS}</strong></div>'
+                f'</div>'
+                + (
+                    f'<div class="vl-notice"><strong>License notice:</strong> {_NON_COMM_MODELS} model uses a non-commercial license (CC-BY-NC-3.0). Disable it before commercial deployment.</div>'
+                    if _NON_COMM_MODELS > 0
+                    else ""
+                )
             )
             gr.Dataframe(
-                headers=["Model", "Modality", "Architecture", "Weights", "License", "Status"],
+                headers=["Model", "Type", "Architecture", "Size", "License", "Status"],
                 value=model_rows,
                 interactive=False,
             )
+
+        # ---------------- API & DOCS ----------------
+        with gr.Tab("API & docs"):
             gr.Markdown(
-                "### Enterprise SaaS Repository\n"
-                "The full repository ships a custom **React 19 + TypeScript SaaS website** (marketing site, authentication, "
-                "scoped `vl_live_` API keys, `/api/v1/*` REST API, rate limiting, security headers, live webcam monitor, "
-                "analytics dashboard, Docker setup, and PyTorch `timm` training/evaluation scripts): "
-                "[**github.com/Anurag637/Deepfake-Detection**](https://github.com/Anurag637/Deepfake-Detection)\n\n"
-                "### Limitations & Responsible Use\n"
-                "Automated deepfake detection is probabilistic and must **not** be used as standalone legal or journalistic proof."
+                "### Call this Space via `gradio_client`\n"
+                "ZeroGPU Spaces expose their endpoints through Gradio's queue API so GPU allocation works properly:\n\n"
+                "```python\n"
+                "from gradio_client import Client, handle_file\n\n"
+                'client = Client("shiva-1pandey/verilens-ai")\n'
+                'result = client.predict(handle_file("portrait.jpg"), True, True, api_name="/analyze_image_ui")\n'
+                "```\n\n"
+                "### Full self-hosted SaaS & REST API\n"
+                "This public Space runs the Gradio interface on free ZeroGPU hardware. The full repository at "
+                "[github.com/Anurag637/Deepfake-Detection](https://github.com/Anurag637/Deepfake-Detection) "
+                "includes the React 19 + TypeScript SaaS app (Dashboard, History, Live monitor, API keys, Usage & sandbox plans, Settings) "
+                "and FastAPI `/api/v1/*` REST API with Docker support.\n\n"
+                "### Responsible use\n"
+                f"{ESTIMATE_NOTE} Do not rely on automated scores as standalone legal, journalistic, or disciplinary evidence."
             )
 
     gr.HTML(
         '<div class="vl-footer">'
-        '<span>Ephemeral demo storage — files auto-delete after 30 min. Do not upload confidential media.</span>'
-        '<span>VeriLens AI by Anurag Pandey · <a href="https://github.com/Anurag637/Deepfake-Detection" target="_blank" rel="noreferrer">GitHub</a> · MIT License</span>'
+        '<span>Temporary Space files auto-delete after 30 min. Verdicts are estimates, never proof.</span>'
+        '<span><a href="https://github.com/Anurag637/Deepfake-Detection" target="_blank" rel="noreferrer">GitHub</a> · MIT license</span>'
         '</div>'
     )
 

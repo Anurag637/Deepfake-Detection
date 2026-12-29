@@ -21,6 +21,10 @@ Write-Host "Copying VeriLens AI Gradio app + backend services..." -ForegroundCol
 Copy-Item (Join-Path $Root "deploy\huggingface_gradio\app.py") $Stage -Force
 Copy-Item (Join-Path $Root "deploy\huggingface_gradio\requirements.txt") $Stage -Force
 Copy-Item (Join-Path $Root "deploy\huggingface_gradio\README.md") (Join-Path $Stage "README.md") -Force
+$SampleDir = Join-Path $Root "deploy\huggingface_gradio\sample"
+if (Test-Path $SampleDir) {
+    robocopy $SampleDir (Join-Path $Stage "sample") /MIR /NFL /NDL /NJH /NJS | Out-Null
+}
 robocopy (Join-Path $Root "backend") (Join-Path $Stage "backend") /MIR /XD __pycache__ .pytest_cache tests /XF *.pyc /NFL /NDL /NJH /NJS | Out-Null
 
 Set-Location $Stage
