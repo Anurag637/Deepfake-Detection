@@ -1,5 +1,1 @@
-tensorflow
-opencv-python
-numpy
-scikit-learn
-streamlit
+-r backend/requirements.txt

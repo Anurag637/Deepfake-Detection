@@ -1,4 +1,34 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Local runtime data & weights
+data/
+models/
+eval_reports/
+dataset/
 *.h5
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.db
+*.db-shm
+*.db-wal
 /temp_*
+
+# Env & OS
+.env
+.DS_Store
+Thumbs.db
+*.log

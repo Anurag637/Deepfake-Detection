@@ -1,0 +1,18 @@
+services:
+  verilens:
+    build: .
+    container_name: verilens-ai
+    ports:
+      - "8000:8000"
+    volumes:
+      - verilens_data:/app/data
+      - hf_cache:/app/.cache/huggingface
+    environment:
+      - PORT=8000
+      - VERILENS_DEVICE=auto
+      - VERILENS_PRELOAD_MODELS=false
+    restart: unless-stopped
+
+volumes:
+  verilens_data:
+  hf_cache:
