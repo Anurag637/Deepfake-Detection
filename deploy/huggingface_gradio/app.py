@@ -876,7 +876,7 @@ with gr.Blocks(**_blocks_kwargs) as demo:
                     img_empty = gr.HTML(
                         _empty_panel_html(
                             "Verdict",
-                            "Upload an image (or load the sample test portrait) and click Analyze file to inspect risk score, model agreement, per-model scores, warnings, and PDF report.",
+                            "Upload an image and click Analyze file to inspect risk score, model agreement, per-model scores, warnings, and PDF report.",
                         )
                     )
                     with gr.Group(visible=False) as img_result_top:
