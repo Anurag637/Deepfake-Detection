@@ -10,6 +10,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Hugging%20Face%20Spaces-ffd21e?logo=huggingface&logoColor=0f172a)](https://shiva-1pandey-verilens-ai.hf.space)
 
 **Live Demo:** https://shiva-1pandey-verilens-ai.hf.space *(Free ZeroGPU Multimodal Edition)*
+               https://deepfake-detection-steel.vercel.app/
 
 Upgraded from the original v1.0 first-year 2-layer grayscale Keras CNN + Streamlit prototype (`Anurag637/Deepfake-Detection`) into **VeriLens AI v2.0** — a complete, production-structured multimodal forensics platform.
 
