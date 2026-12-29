@@ -244,6 +244,7 @@ def _render_verdict_panel(res) -> str:
         f'</div>'
     )
 
+    bars_content = bars_html or '<span class="vl-muted">None</span>'
     return (
         f'<div class="vl-panel">'
         f'<div class="vl-vp-top">'
@@ -257,7 +258,7 @@ def _render_verdict_panel(res) -> str:
         f'<p class="vl-vp-note">{html.escape(ESTIMATE_NOTE)}</p>'
         f'<hr class="vl-hr"/>'
         f'<div class="vl-vp-row"><span class="vl-muted">Model agreement</span><strong class="vl-tab">{html.escape(agree_text)}</strong></div>'
-        f'<div class="vl-vp-section"><div class="vl-vp-h">Model scores</div>{bars_html or "<span class=\"vl-muted\">None</span>"}</div>'
+        f'<div class="vl-vp-section"><div class="vl-vp-h">Model scores</div>{bars_content}</div>'
         f'{failed_html}'
         f'{warn_html}'
         f'{meta_bits}'
