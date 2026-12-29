@@ -2,22 +2,27 @@ import { useState } from "react";
 import {
   ArrowRight,
   AudioLines,
+  Building2,
   Camera,
   Check,
   ChevronDown,
   Code2,
+  Copy,
   Cpu,
   ExternalLink,
   FileText,
   Film,
+  GraduationCap,
   KeyRound,
   Layers,
   Lock,
   Moon,
+  Newspaper,
   ScanFace,
   ShieldCheck,
   Sparkles,
   Sun,
+  UserCheck,
 } from "lucide-react";
 import type { HealthResponse, UserProfile } from "../types/api";
 
@@ -121,6 +126,17 @@ export function LandingPage({
   onNavigateAuth,
 }: LandingPageProps) {
   const [lang, setLang] = useState<"curl" | "python" | "js">("curl");
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const copySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(SNIPPETS[lang]);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Clipboard blocked in non-HTTPS context
+    }
+  };
 
   return (
     <div className="min-h-dvh">
@@ -285,6 +301,36 @@ export function LandingPage({
                   );
                 })}
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Built For / Enterprise Use Cases Strip */}
+        <section className="border-b py-12" style={{ borderColor: "var(--border-subtle)", background: "var(--bg-surface)" }} aria-label="Enterprise use cases">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <p className="text-center text-xs font-semibold uppercase tracking-widest" style={{ color: "var(--text-muted)" }}>
+              Designed for real-world media verification teams
+            </p>
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { icon: Newspaper, title: "Newsrooms & Fact-Checkers", desc: "Verify viral images, clips, and voice notes before publication." },
+                { icon: Building2, title: "Trust & Safety Teams", desc: "Integrate /api/v1/* scoring into automated moderation queues." },
+                { icon: UserCheck, title: "KYC & Identity Fraud", desc: "Catch face swaps, liveness spoofs, and cloned voice calls." },
+                { icon: GraduationCap, title: "Research & Academia", desc: "Transparent open weights plus reproducible PyTorch training CLI." },
+              ].map((uc) => {
+                const Icon = uc.icon;
+                return (
+                  <div key={uc.title} className="surface-subtle flex items-start gap-3 p-4">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent)" }} aria-hidden="true">
+                      <Icon size={17} />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-semibold">{uc.title}</h3>
+                      <p className="mt-0.5 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>{uc.desc}</p>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -541,18 +587,24 @@ export function LandingPage({
             </div>
 
             <div className="surface-card overflow-hidden">
-              <div className="flex items-center gap-1 border-b px-3 py-2" style={{ borderColor: "var(--border-subtle)" }}>
-                {(["curl", "python", "js"] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-pressed={lang === k}
-                    onClick={() => setLang(k)}
-                    className={lang === k ? "btn-primary py-1 px-3 text-xs" : "btn-ghost py-1 px-3 text-xs"}
-                  >
-                    {k === "curl" ? "cURL" : k === "python" ? "Python" : "JavaScript"}
-                  </button>
-                ))}
+              <div className="flex items-center justify-between gap-2 border-b px-3 py-2" style={{ borderColor: "var(--border-subtle)" }}>
+                <div className="flex items-center gap-1">
+                  {(["curl", "python", "js"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      aria-pressed={lang === k}
+                      onClick={() => setLang(k)}
+                      className={lang === k ? "btn-primary py-1 px-3 text-xs" : "btn-ghost py-1 px-3 text-xs"}
+                    >
+                      {k === "curl" ? "cURL" : k === "python" ? "Python" : "JavaScript"}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" onClick={copySnippet} className="btn-ghost py-1 px-2.5 text-xs">
+                  {copiedCode ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                  {copiedCode ? "Copied" : "Copy"}
+                </button>
               </div>
               <pre
                 className="overflow-x-auto p-4 font-mono text-xs leading-relaxed"

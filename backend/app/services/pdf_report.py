@@ -150,6 +150,7 @@ def build_forensic_pdf(analysis: AnalysisResponse) -> bytes:
     evidence_candidates = [
         ("original", "Original / Keyframe"),
         ("annotated", "Face Annotations"),
+        ("timeline", "Temporal Risk Timeline"),
         ("heatmap", analysis.saliency_method or "Saliency Heatmap"),
         ("ela", "Error Level Analysis (ELA)"),
         ("fft", "2D FFT Spectrum"),

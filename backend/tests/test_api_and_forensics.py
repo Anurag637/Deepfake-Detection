@@ -335,3 +335,35 @@ def test_security_headers_magic_bytes_auth_mode_and_rate_limit(monkeypatch: pyte
         assert limited.status_code == 429
         assert "retry-after" in limited.headers
         rate_limiter.reset()
+
+
+def test_enterprise_upgrades_fusion_watermark_timeline_and_audio_ensemble():
+    from app.core.config import MODEL_SPECS
+    from app.schemas.analysis import FrameScore
+    from app.services.image_forensics import detect_corner_watermark_hint
+    from app.services.video_analyzer import render_temporal_chart_png
+
+    # Dual-model audio ensemble enabled by default
+    assert MODEL_SPECS["wav2vec2_audio_v2"].default_enabled is True
+    assert MODEL_SPECS["wav2vec2_audio_v1"].default_enabled is True
+
+    # Single-model confidence cap (never 99% from a lone model)
+    _v, _r, conf_one = pipeline._classify_verdict(0.0, 1.0, SettingsPayload(), model_count=1)
+    assert conf_one <= 0.84
+
+    # Corner watermark heuristic detects bright compact bottom-right mark on dark background
+    arr = np.full((320, 320, 3), 25, dtype=np.uint8)
+    arr[296:308, 296:308] = 248
+    wm_score, wm_corner = detect_corner_watermark_hint(Image.fromarray(arr))
+    assert wm_score >= 0.35
+    assert wm_corner == "bottom-right"
+
+    # Temporal chart PNG renderer outputs valid PNG bytes
+    frames = [
+        FrameScore(frame_index=0, timestamp_sec=0.0, fake_probability=0.22, face_detected=True, face_count=1, face_fake_probability=0.28),
+        FrameScore(frame_index=10, timestamp_sec=1.0, fake_probability=0.64, face_detected=True, face_count=2, face_fake_probability=0.76),
+        FrameScore(frame_index=20, timestamp_sec=2.0, fake_probability=0.58, face_detected=True, face_count=2, face_fake_probability=0.69),
+    ]
+    chart_png = render_temporal_chart_png(frames)
+    assert chart_png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(chart_png) > 10_000

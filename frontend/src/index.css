@@ -73,34 +73,34 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #070b14;
-  --bg-surface: #0d1424;
-  --bg-subtle: #131c31;
-  --bg-elevated: #11192b;
-  --border-subtle: #24324d;
-  --border-strong: #394d73;
+  --bg-canvas: #05080f;
+  --bg-surface: #0b1120;
+  --bg-subtle: #111a2e;
+  --bg-elevated: #0f172a;
+  --border-subtle: #1e2c45;
+  --border-strong: #32466a;
 
-  --text-primary: #f1f5f9;
+  --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
 
   --accent: #38bdf8;
   --accent-strong: #7dd3fc;
-  --accent-soft: rgba(56, 189, 248, 0.14);
-  --accent-contrast: #06131f;
+  --accent-soft: rgba(56, 189, 248, 0.13);
+  --accent-contrast: #04101b;
 
   --tone-safe: #34d399;
   --tone-safe-soft: rgba(16, 185, 129, 0.14);
   --tone-warn: #fbbf24;
-  --tone-warn-soft: rgba(245, 158, 11, 0.15);
+  --tone-warn-soft: rgba(245, 158, 11, 0.14);
   --tone-info: #a5b4fc;
   --tone-info-soft: rgba(99, 102, 241, 0.16);
   --tone-danger: #f87171;
-  --tone-danger-soft: rgba(239, 68, 68, 0.16);
+  --tone-danger-soft: rgba(239, 68, 68, 0.15);
 
-  --scrollbar-track: #0d1424;
-  --scrollbar-thumb: #4b6188;
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 14px 36px -18px rgba(0, 0, 0, 0.72);
+  --scrollbar-track: #0b1120;
+  --scrollbar-thumb: #3b4f73;
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 20px 48px -24px rgba(0, 0, 0, 0.85);
 }
 
 :root[data-theme="light"] {
@@ -459,12 +459,17 @@ dialog::backdrop {
   }
 }
 
-/* Subtle forensic grid header backdrop */
+/* Subtle forensic grid header backdrop with executive spotlight glow */
 .forensic-grid-bg {
   background-image:
-    linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
-  background-size: 28px 28px;
+    radial-gradient(ellipse 75% 55% at 50% -10%, rgba(56, 189, 248, 0.16), transparent 70%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 34px 34px, 34px 34px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* Range slider / input theming */

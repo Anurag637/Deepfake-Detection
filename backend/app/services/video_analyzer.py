@@ -7,8 +7,12 @@ from typing import Callable
 
 import av
 import cv2
+import matplotlib
 import numpy as np
 from PIL import Image
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
 
 from app.schemas.analysis import (
     AudioForensicsResult,
@@ -34,6 +38,65 @@ def _weighted_fake(scores: list[ModelScore]) -> float:
     if not valid:
         return 0.5
     return float(sum(s.fake_probability * s.weight for s in valid) / sum(s.weight for s in valid))
+
+
+def render_temporal_chart_png(
+    frames: list[FrameScore], fake_threshold: float = 0.55, susp_threshold: float = 0.35
+) -> bytes:
+    """Render a sleek dark-obsidian temporal deepfake probability chart PNG."""
+    fig, ax = plt.subplots(figsize=(9.2, 3.3), dpi=140)
+    fig.patch.set_facecolor("#070b14")
+    ax.set_facecolor("#0c1322")
+
+    ts = [f.timestamp_sec for f in frames]
+    vals = [f.fake_probability * 100.0 for f in frames]
+    face_ts = [f.timestamp_sec for f in frames if f.face_fake_probability is not None]
+    face_vals = [f.face_fake_probability * 100.0 for f in frames if f.face_fake_probability is not None]
+
+    # Threshold bands
+    ax.axhline(fake_threshold * 100.0, color="#ef4444", linestyle="--", linewidth=1.0, alpha=0.85, label="Likely Fake threshold")
+    ax.axhline(susp_threshold * 100.0, color="#f59e0b", linestyle=":", linewidth=1.0, alpha=0.8, label="Suspicious threshold")
+    ax.axhspan(fake_threshold * 100.0, 100.0, color="#ef4444", alpha=0.06)
+
+    # Frame risk line & soft fill
+    ax.fill_between(ts, vals, 0, color="#38bdf8", alpha=0.14)
+    ax.plot(ts, vals, color="#38bdf8", linewidth=2.2, marker="o", markersize=4.5, label="Frame risk (%)")
+
+    if face_ts:
+        ax.plot(face_ts, face_vals, color="#a78bfa", linewidth=1.6, linestyle="-", marker="s", markersize=3.5, alpha=0.9, label="Face crop risk (%)")
+
+    # Highlight peak point
+    if vals:
+        pk_i = int(np.argmax(vals))
+        ax.scatter([ts[pk_i]], [vals[pk_i]], color="#ef4444", s=95, zorder=5, edgecolor="#f8fafc", linewidth=1.2)
+        ax.annotate(
+            f"Peak {vals[pk_i]:.0f}% @ {ts[pk_i]:.1f}s",
+            xy=(ts[pk_i], vals[pk_i]),
+            xytext=(0, -24 if vals[pk_i] >= 40 else 16),
+            textcoords="offset points",
+            ha="center",
+            fontsize=8,
+            fontweight="bold",
+            color="#fca5a5",
+            bbox=dict(boxstyle="round,pad=0.25", fc="#1e1b2e", ec="#ef4444", lw=0.7),
+        )
+
+    ax.set_ylim(0, 104)
+    if len(ts) >= 2:
+        ax.set_xlim(min(ts), max(ts))
+    ax.set_xlabel("Video Timestamp (seconds)", color="#94a3b8", fontsize=9)
+    ax.set_ylabel("AI / Fake Risk (%)", color="#94a3b8", fontsize=9)
+    ax.set_title("Temporal Manipulation Risk Across Sampled Frames", color="#f1f5f9", fontsize=10.5, fontweight="bold", pad=10)
+    ax.tick_params(colors="#64748b", labelsize=8)
+    ax.grid(color="#1f2d45", linestyle="-", linewidth=0.5, alpha=0.6)
+    for spine in ax.spines.values():
+        spine.set_color("#1f2d45")
+    ax.legend(loc="upper left", frameon=True, facecolor="#0c1322", edgecolor="#1f2d45", labelcolor="#cbd5e1", fontsize=7.5, ncol=3)
+    fig.tight_layout(pad=1.0)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="PNG", facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return buf.getvalue()
 
 
 def _encode_jpeg(img: Image.Image, max_side: int = 960, quality: int = 86) -> bytes:
@@ -293,6 +356,17 @@ def analyze_video_file(
 
     img_forensics = analyze_image_forensics(analysis_id, peak_frame_img, save_maps=True)
     artifacts.update(img_forensics.artifacts)
+
+    # Render temporal manipulation chart PNG for both web UI, Gradio Space, and PDF report
+    try:
+        chart_bytes = render_temporal_chart_png(
+            frame_records,
+            fake_threshold=user_settings.fake_threshold,
+            susp_threshold=user_settings.suspicious_threshold,
+        )
+        artifacts["timeline"] = save_artifact_bytes(analysis_id, "timeline.png", chart_bytes)
+    except Exception as exc:
+        logger.warning("Temporal chart render skipped: %s", exc)
 
     saliency_method = None
     if user_settings.enable_saliency:

@@ -146,13 +146,13 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         size_mb=360.8,
         license="Apache-2.0",
         default_enabled=True,
-        default_weight=1.0,
+        default_weight=0.65,
         specialty="TTS, voice cloning & neural vocoder artifacts",
         description=(
             "Self-supervised Wav2Vec2 speech encoder fine-tuned on raw 16 kHz "
             "waveforms to separate genuine human speech from synthetic clones."
         ),
-        caveat="Heavy telephony/social codec compression can lower reliability.",
+        caveat="Heavy telephony/social codec compression or newer video audio can lower reliability.",
         source_url="https://huggingface.co/MelodyMachine/Deepfake-audio-detection-V2",
     ),
     "wav2vec2_audio_v1": ModelSpec(
@@ -167,10 +167,11 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         real_labels=["real", "bonafide", "human"],
         size_mb=360.8,
         license="Apache-2.0",
-        default_enabled=False,
-        default_weight=0.5,
+        default_enabled=True,
+        default_weight=0.35,
         specialty="Secondary voice spoof ensemble cross-check",
-        description="Upstream Wav2Vec2 audio deepfake classifier for optional dual-model consensus.",
+        description="Upstream Wav2Vec2 audio deepfake classifier providing dual-model consensus.",
+        caveat="Combine with acoustic & visual cues on modern generative video audio.",
         source_url="https://huggingface.co/mo-thecreator/Deepfake-audio-detection",
     ),
 }

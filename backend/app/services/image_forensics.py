@@ -291,12 +291,51 @@ def extract_image_metadata(
     )
 
 
+def detect_corner_watermark_hint(rgb_img: Image.Image) -> tuple[float, str | None]:
+    """Advisory heuristic checking four corners for isolated bright small overlay marks.
+
+    Catches visible AI-generator sparkle/logo marks as a weak hint only; never claims
+    cryptographic provenance or invisible SynthID detection.
+    """
+    gray = np.asarray(rgb_img.convert("L"), dtype=np.float32)
+    h, w = gray.shape[:2]
+    if min(h, w) < 160:
+        return 0.0, None
+    ch = max(24, int(h * 0.13))
+    cw = max(24, int(w * 0.13))
+    corners = {
+        "top-left": gray[:ch, :cw],
+        "top-right": gray[:ch, w - cw :],
+        "bottom-left": gray[h - ch :, :cw],
+        "bottom-right": gray[h - ch :, w - cw :],
+    }
+    best_score = 0.0
+    best_corner: str | None = None
+    for name, patch in corners.items():
+        bg_med = float(np.median(patch))
+        bright = patch > max(bg_med + 52.0, 200.0)
+        frac = float(np.mean(bright))
+        # A small compact badge/sparkle occupies roughly 0.4%–18% of a corner tile
+        if 0.004 <= frac <= 0.18:
+            edges = cv2.Canny(patch.astype(np.uint8), 80, 180)
+            edge_frac = float(np.mean(edges > 0))
+            if edge_frac >= 0.02:
+                # Slight boost for bottom-right where generator watermarks most commonly sit
+                corner_bias = 1.15 if name == "bottom-right" else 1.0
+                score = float(np.clip((frac * 6.5 + edge_frac * 3.0) * corner_bias, 0.0, 1.0))
+                if score > best_score:
+                    best_score = score
+                    best_corner = name
+    return round(best_score, 3), best_corner
+
+
 def analyze_image_forensics(
     analysis_id: str, rgb_img: Image.Image, save_maps: bool = True
 ) -> ImageForensicsResult:
     ela_rgb, ela_stats = compute_ela(rgb_img)
     fft_rgb, fft_stats = compute_fft_spectrum(rgb_img)
     noise_rgb, noise_stats = compute_noise_residual(rgb_img)
+    wm_score, wm_corner = detect_corner_watermark_hint(rgb_img)
 
     artifacts: dict[str, str] = {}
     if save_maps:
@@ -402,6 +441,19 @@ def analyze_image_forensics(
             unit="var",
             status="info",
             interpretation="Measures focus energy; very low values reduce neural detector certainty.",
+        ),
+        SignalIndicator(
+            name="Corner Overlay / Watermark Hint",
+            category="Provenance",
+            value=round(wm_score * 100.0, 1),
+            normalized_risk=round(wm_score * 0.5, 3),
+            unit="idx",
+            status="elevated" if wm_score >= 0.55 and wm_corner == "bottom-right" else "info",
+            interpretation=(
+                f"Small high-contrast mark detected near {wm_corner}; inspect visually for an AI-generator logo/sparkle."
+                if wm_corner and wm_score >= 0.45
+                else "No isolated bright corner watermark pattern detected (advisory check only)."
+            ),
         ),
     ]
 
