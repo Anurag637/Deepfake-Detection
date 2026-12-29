@@ -1,0 +1,338 @@
+﻿{
+    "id":  "de7f29819ddb4a0882390d3545b6962c",
+    "created_at":  "2026-12-29T12:36:30.293954Z",
+    "filename":  "sample_portrait.jpg",
+    "media_type":  "image",
+    "mime_type":  "image/jpeg",
+    "file_size_bytes":  668836,
+    "sha256_hash":  "ce3cf98228d9412de7b1621fd553a062e4feb49a0c604202d95657eae9d93966",
+    "width":  1024,
+    "height":  1024,
+    "duration_sec":  null,
+    "verdict":  "Inconclusive",
+    "risk_level":  "moderate",
+    "fake_probability":  0.3866,
+    "authenticity_score":  61.3,
+    "confidence":  0.2481,
+    "agreement_score":  0.2776,
+    "processing_ms":  10944,
+    "summary":  "Inconclusive (61/100 authenticity). Ensemble fake probability 38.7% across 4 active vision model(s), 1 face crop(s).",
+    "is_starred":  false,
+    "notes":  "",
+    "neural_score":  0.4675,
+    "face_score":  0.3792,
+    "audio_score":  null,
+    "forensic_heuristic_score":  0.0407,
+    "fusion_breakdown":  {
+                             "Vision Ensemble":  0.62,
+                             "Face Region Crops":  0.24,
+                             "Classical Forensics":  0.14
+                         },
+    "model_scores":  [
+                         {
+                             "model_key":  "community_forensics_vit",
+                             "hf_id":  "buildborderless/CommunityForensics-DeepfakeDet-ViT",
+                             "display_name":  "CommunityForensics ViT-Small (CVPR 2025)",
+                             "short_name":  "CF-ViT",
+                             "architecture":  "ViT-Small (384×384, single-logit sigmoid)",
+                             "modality":  "image",
+                             "weight":  0.34,
+                             "fake_probability":  0.0152,
+                             "real_probability":  0.9848,
+                             "predicted_label":  "Real",
+                             "latency_ms":  83,
+                             "device":  "cuda:0",
+                             "raw_labels":  {
+                                                "Fake":  0.01519,
+                                                "Real":  0.98481
+                                            },
+                             "error":  null
+                         },
+                         {
+                             "model_key":  "siglip_deepfake_v1",
+                             "hf_id":  "prithivMLmods/deepfake-detector-model-v1",
+                             "display_name":  "SigLIP-512 Deepfake Detector v1",
+                             "short_name":  "SigLIP-512",
+                             "architecture":  "SigLIP-Base-Patch16-512",
+                             "modality":  "image",
+                             "weight":  0.28,
+                             "fake_probability":  0.4703,
+                             "real_probability":  0.5297,
+                             "predicted_label":  "Real",
+                             "latency_ms":  76,
+                             "device":  "cuda:0",
+                             "raw_labels":  {
+                                                "Fake":  0.47025,
+                                                "Real":  0.52975
+                                            },
+                             "error":  null
+                         },
+                         {
+                             "model_key":  "vit_deepfake_v2",
+                             "hf_id":  "prithivMLmods/Deep-Fake-Detector-v2-Model",
+                             "display_name":  "ViT Deepfake Detector v2",
+                             "short_name":  "ViT-v2",
+                             "architecture":  "ViT-Base-Patch16-224",
+                             "modality":  "image",
+                             "weight":  0.2,
+                             "fake_probability":  0.7798,
+                             "real_probability":  0.2202,
+                             "predicted_label":  "Fake",
+                             "latency_ms":  68,
+                             "device":  "cuda:0",
+                             "raw_labels":  {
+                                                "Realism":  0.22017,
+                                                "Deepfake":  0.77983
+                                            },
+                             "error":  null
+                         },
+                         {
+                             "model_key":  "swin_sdxl_detector",
+                             "hf_id":  "Organika/sdxl-detector",
+                             "display_name":  "Swin SDXL / AI-Art Detector",
+                             "short_name":  "Swin-SDXL",
+                             "architecture":  "Swin Transformer",
+                             "modality":  "image",
+                             "weight":  0.18,
+                             "fake_probability":  0.9707,
+                             "real_probability":  0.0293,
+                             "predicted_label":  "Fake",
+                             "latency_ms":  62,
+                             "device":  "cuda:0",
+                             "raw_labels":  {
+                                                "artificial":  0.97069,
+                                                "human":  0.02931
+                                            },
+                             "error":  null
+                         }
+                     ],
+    "audio_model_scores":  [
+
+                           ],
+    "faces":  [
+                  {
+                      "index":  0,
+                      "bbox":  [
+                                   335,
+                                   213,
+                                   356,
+                                   481
+                               ],
+                      "detector":  "YuNet-CNN",
+                      "crop_artifact":  null,
+                      "fake_probability":  0.3792,
+                      "model_scores":  [
+                                           {
+                                               "model_key":  "community_forensics_vit",
+                                               "hf_id":  "buildborderless/CommunityForensics-DeepfakeDet-ViT",
+                                               "display_name":  "CommunityForensics ViT-Small (CVPR 2025)",
+                                               "short_name":  "CF-ViT",
+                                               "architecture":  "ViT-Small (384×384, single-logit sigmoid)",
+                                               "modality":  "image",
+                                               "weight":  0.34,
+                                               "fake_probability":  0.092,
+                                               "real_probability":  0.908,
+                                               "predicted_label":  "Real",
+                                               "latency_ms":  25,
+                                               "device":  "cuda:0",
+                                               "raw_labels":  {
+                                                                  "Fake":  0.09203,
+                                                                  "Real":  0.90797
+                                                              },
+                                               "error":  null
+                                           },
+                                           {
+                                               "model_key":  "siglip_deepfake_v1",
+                                               "hf_id":  "prithivMLmods/deepfake-detector-model-v1",
+                                               "display_name":  "SigLIP-512 Deepfake Detector v1",
+                                               "short_name":  "SigLIP-512",
+                                               "architecture":  "SigLIP-Base-Patch16-512",
+                                               "modality":  "image",
+                                               "weight":  0.28,
+                                               "fake_probability":  0.2079,
+                                               "real_probability":  0.7921,
+                                               "predicted_label":  "Real",
+                                               "latency_ms":  22,
+                                               "device":  "cuda:0",
+                                               "raw_labels":  {
+                                                                  "Fake":  0.20794,
+                                                                  "Real":  0.79206
+                                                              },
+                                               "error":  null
+                                           },
+                                           {
+                                               "model_key":  "vit_deepfake_v2",
+                                               "hf_id":  "prithivMLmods/Deep-Fake-Detector-v2-Model",
+                                               "display_name":  "ViT Deepfake Detector v2",
+                                               "short_name":  "ViT-v2",
+                                               "architecture":  "ViT-Base-Patch16-224",
+                                               "modality":  "image",
+                                               "weight":  0.2,
+                                               "fake_probability":  0.5545,
+                                               "real_probability":  0.4455,
+                                               "predicted_label":  "Fake",
+                                               "latency_ms":  20,
+                                               "device":  "cuda:0",
+                                               "raw_labels":  {
+                                                                  "Realism":  0.44548,
+                                                                  "Deepfake":  0.55452
+                                                              },
+                                               "error":  null
+                                           },
+                                           {
+                                               "model_key":  "swin_sdxl_detector",
+                                               "hf_id":  "Organika/sdxl-detector",
+                                               "display_name":  "Swin SDXL / AI-Art Detector",
+                                               "short_name":  "Swin-SDXL",
+                                               "architecture":  "Swin Transformer",
+                                               "modality":  "image",
+                                               "weight":  0.18,
+                                               "fake_probability":  0.9934,
+                                               "real_probability":  0.0066,
+                                               "predicted_label":  "Fake",
+                                               "latency_ms":  52,
+                                               "device":  "cuda:0",
+                                               "raw_labels":  {
+                                                                  "artificial":  0.99336,
+                                                                  "human":  0.00664
+                                                              },
+                                               "error":  null
+                                           }
+                                       ]
+                  }
+              ],
+    "image_forensics":  {
+                            "ela_mean":  1.596,
+                            "ela_std":  1.181,
+                            "ela_max":  17.0,
+                            "ela_hotspot_ratio":  0.0001,
+                            "fft_high_freq_ratio":  0.01104,
+                            "fft_radial_slope":  -1.59,
+                            "fft_periodic_peak_score":  0.0,
+                            "noise_variance":  10.231,
+                            "noise_kurtosis":  15.885,
+                            "noise_uniformity_score":  0.772,
+                            "sharpness_laplacian":  156.22,
+                            "color_channel_corr":  0.8463,
+                            "heuristic_risk":  0.0407,
+                            "indicators":  [
+                                               {
+                                                   "name":  "Error Level Hotspots",
+                                                   "category":  "Compression",
+                                                   "value":  0.01,
+                                                   "normalized_risk":  0.0,
+                                                   "unit":  "%",
+                                                   "status":  "normal",
+                                                   "interpretation":  "Compression error residuals appear relatively uniform."
+                                               },
+                                               {
+                                                   "name":  "FFT Periodic Artifacts",
+                                                   "category":  "Frequency",
+                                                   "value":  0.0,
+                                                   "normalized_risk":  0.0,
+                                                   "unit":  "idx",
+                                                   "status":  "normal",
+                                                   "interpretation":  "No strong periodic upsampling grid spikes detected."
+                                               },
+                                               {
+                                                   "name":  "High-Freq Energy Ratio",
+                                                   "category":  "Frequency",
+                                                   "value":  1.104,
+                                                   "normalized_risk":  0.127,
+                                                   "unit":  "%",
+                                                   "status":  "info",
+                                                   "interpretation":  "Radial log-power slope: -1.59."
+                                               },
+                                               {
+                                                   "name":  "Noise Variance Consistency",
+                                                   "category":  "Sensor Noise",
+                                                   "value":  0.77,
+                                                   "normalized_risk":  0.185,
+                                                   "unit":  "CV",
+                                                   "status":  "normal",
+                                                   "interpretation":  "High-pass residual noise is consistent across image regions."
+                                               },
+                                               {
+                                                   "name":  "Noise Floor Smoothness",
+                                                   "category":  "Sensor Noise",
+                                                   "value":  10.23,
+                                                   "normalized_risk":  0.0,
+                                                   "unit":  "var",
+                                                   "status":  "normal",
+                                                   "interpretation":  "Natural micro-texture / sensor grain present."
+                                               },
+                                               {
+                                                   "name":  "Laplacian Sharpness",
+                                                   "category":  "Optics",
+                                                   "value":  156.2,
+                                                   "normalized_risk":  0.0,
+                                                   "unit":  "var",
+                                                   "status":  "info",
+                                                   "interpretation":  "Measures focus energy; very low values reduce neural detector certainty."
+                                               }
+                                           ],
+                            "artifacts":  {
+
+                                          }
+                        },
+    "audio_forensics":  null,
+    "temporal":  null,
+    "metadata":  {
+                     "format":  "JPEG",
+                     "mode":  "RGB",
+                     "width":  1024,
+                     "height":  1024,
+                     "aspect_ratio":  "1:1",
+                     "file_size_bytes":  668836,
+                     "sha256_hash":  "ce3cf98228d9412de7b1621fd553a062e4feb49a0c604202d95657eae9d93966",
+                     "has_exif":  false,
+                     "camera_make":  null,
+                     "camera_model":  null,
+                     "software":  null,
+                     "datetime_original":  null,
+                     "has_c2pa_hint":  true,
+                     "ai_software_markers":  [
+
+                                             ],
+                     "exif_tags":  {
+                                       "info:jfif":  "257",
+                                       "info:jfif_version":  "(1, 1)",
+                                       "info:dpi":  "(300, 300)",
+                                       "info:jfif_unit":  "1",
+                                       "info:jfif_density":  "(300, 300)"
+                                   },
+                     "container_info":  {
+
+                                        }
+                 },
+    "findings":  [
+                     {
+                         "severity":  "medium",
+                         "title":  "Vision ensemble scored 46.8% synthetic probability",
+                         "detail":  "2/4 active architectures agree with the primary direction (consensus 28%).",
+                         "source":  "Neural Ensemble"
+                     },
+                     {
+                         "severity":  "medium",
+                         "title":  "1 face region(s) inspected (peak 37.9% fake)",
+                         "detail":  "Isolated face crops were re-scored independently to catch localized face swaps.",
+                         "source":  "Face Forensics"
+                     },
+                     {
+                         "severity":  "info",
+                         "title":  "C2PA / Content Credentials marker detected",
+                         "detail":  "Header contains JUMBF/C2PA bytes. Inspect with an official C2PA verifier to confirm provenance.",
+                         "source":  "Provenance"
+                     }
+                 ],
+    "artifacts":  {
+                      "original":  "/sample/original.jpg",
+                      "annotated":  "/sample/annotated.jpg",
+                      "ela":  "/sample/ela.png",
+                      "fft":  "/sample/fft.png",
+                      "noise":  "/sample/noise.png",
+                      "heatmap":  "/sample/heatmap.png"
+                  },
+    "thumbnail_url":  "/sample/original.jpg",
+    "saliency_method":  "Gradient×Input Saliency (CF-ViT)"
+}

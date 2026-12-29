@@ -1,4 +1,4 @@
-import type { RiskLevel, VerdictType } from "../types/api";
+import type { VerdictType } from "../types/api";
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -20,52 +20,57 @@ export function formatRelativeTime(iso: string): string {
   if (diffSec < 60) return "just now";
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return dt.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function verdictTone(verdict: VerdictType | string): {
+export function formatShortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+export function nextMonthResetDate(): string {
+  const now = new Date();
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return next.toLocaleDateString(undefined, {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export type VerdictTone = "fake" | "real" | "uncertain";
+
+/**
+ * Maps backend verdict strings (unchanged API contract) to calm, honest
+ * sentence-case display labels and AGENTS.md result tokens.
+ */
+export function verdictMeta(verdict: VerdictType | string): {
   label: string;
+  tone: VerdictTone;
   colorVar: string;
-  badgeClass: string;
 } {
   switch (verdict) {
     case "Authentic":
-      return {
-        label: "Authentic",
-        colorVar: "var(--tone-safe)",
-        badgeClass: "badge-safe",
-      };
+      return { label: "Likely real", tone: "real", colorVar: "var(--real)" };
+    case "Likely Manipulated":
+      return { label: "Likely fake", tone: "fake", colorVar: "var(--fake)" };
     case "Suspicious":
-      return {
-        label: "Suspicious",
-        colorVar: "var(--tone-warn)",
-        badgeClass: "badge-warn",
-      };
+      return { label: "Uncertain (elevated risk)", tone: "uncertain", colorVar: "var(--uncertain)" };
     case "Inconclusive":
-      return {
-        label: "Inconclusive",
-        colorVar: "var(--tone-info)",
-        badgeClass: "badge-info",
-      };
     default:
-      return {
-        label: "Likely Manipulated",
-        colorVar: "var(--tone-danger)",
-        badgeClass: "badge-danger",
-      };
+      return { label: "Uncertain", tone: "uncertain", colorVar: "var(--uncertain)" };
   }
 }
 
-export function riskColor(level: RiskLevel | string): string {
-  switch (level) {
-    case "low":
-      return "var(--tone-safe)";
-    case "moderate":
-      return "var(--tone-warn)";
-    case "high":
-    case "critical":
-      return "var(--tone-danger)";
-    default:
-      return "var(--tone-info)";
-  }
+export function riskLabelFromScore(fakeProbability: number): {
+  label: string;
+  tone: VerdictTone;
+} {
+  if (fakeProbability >= 0.55) return { label: "Likely fake", tone: "fake" };
+  if (fakeProbability >= 0.35) return { label: "Uncertain", tone: "uncertain" };
+  return { label: "Likely real", tone: "real" };
 }
