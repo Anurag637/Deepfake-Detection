@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { api } from "../../lib/api";
+import { IS_HF_SPACE_MODE, api } from "../../lib/api";
 import { formatRelativeTime, verdictMeta } from "../../lib/format";
 import { Link, useRouter } from "../../lib/router";
 import { useTheme } from "../../lib/theme";
@@ -116,10 +116,10 @@ export function DashboardPage() {
         style={{ borderColor: "var(--border)" }}
       >
         {[
-          { label: "Analyses this month", value: overview.scans_this_month.toLocaleString() },
+          { label: IS_HF_SPACE_MODE ? "Saved in browser" : "Analyses this month", value: overview.scans_this_month.toLocaleString() },
           { label: "Likely fake", value: likelyFakeCount.toLocaleString() },
           { label: "Uncertain", value: uncertainCount.toLocaleString() },
-          { label: "Quota left", value: quotaLeft.toLocaleString() },
+          { label: IS_HF_SPACE_MODE ? "Backend" : "Quota left", value: IS_HF_SPACE_MODE ? "ZeroGPU" : quotaLeft.toLocaleString() },
         ].map((stat) => (
           <div key={stat.label} className="px-5 py-3.5">
             <p className="text-[13px] vl-muted">{stat.label}</p>

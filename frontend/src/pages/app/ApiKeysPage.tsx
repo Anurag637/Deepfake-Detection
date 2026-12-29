@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { AlertTriangle, KeyRound, Plus } from "lucide-react";
-import { api } from "../../lib/api";
+import { IS_HF_SPACE_MODE, api } from "../../lib/api";
+import { BACKEND_DEFAULTS } from "../../lib/constants";
 import { formatRelativeTime, formatShortDate } from "../../lib/format";
 import { Link } from "../../lib/router";
 import type { ApiKeyResponse, UserProfile } from "../../types/api";
@@ -33,7 +34,7 @@ export function ApiKeysPage({ user }: { user: UserProfile | null }) {
   const [revoking, setRevoking] = useState(false);
 
   const load = useCallback(() => {
-    if (!user) {
+    if (IS_HF_SPACE_MODE || !user) {
       setLoading(false);
       return;
     }
@@ -86,6 +87,23 @@ export function ApiKeysPage({ user }: { user: UserProfile | null }) {
       setRevoking(false);
     }
   };
+
+  if (IS_HF_SPACE_MODE) {
+    return (
+      <div className="vl-panel">
+        <EmptyState
+          icon={<KeyRound size={28} />}
+          title="API keys require self-hosted FastAPI"
+          description="Public ZeroGPU mode has no multi-user key database. You can call the ZeroGPU Space programmatically via gradio_client, or self-host the FastAPI backend for vl_live_ keys."
+          action={
+            <a href={BACKEND_DEFAULTS.repoUrl} target="_blank" rel="noreferrer" className="vl-btn vl-btn-secondary">
+              View self-hosting repo
+            </a>
+          }
+        />
+      </div>
+    );
+  }
 
   if (!user) {
     return (

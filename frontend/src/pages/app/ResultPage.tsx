@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Star, Trash2 } from "lucide-react";
-import { api } from "../../lib/api";
+import { IS_HF_SPACE_MODE, api } from "../../lib/api";
 import { formatShortDate } from "../../lib/format";
 import { Link, useRouter } from "../../lib/router";
 import { getSessionMediaUrl } from "../../lib/sessionMedia";
@@ -119,7 +119,12 @@ export function ResultPage({
         </Link>
         <ErrorState
           title="Result unavailable"
-          message={error || "Analysis record was not found."}
+          message={
+            error ||
+            (IS_HF_SPACE_MODE
+              ? "Analysis record was not found in this browser."
+              : "Analysis record was not found.")
+          }
           onRetry={load}
         />
       </div>

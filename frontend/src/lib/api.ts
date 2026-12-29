@@ -14,6 +14,26 @@ import type {
   SettingsPayload,
   UserProfile,
 } from "../types/api";
+import {
+  IS_HF_SPACE_MODE,
+  getCachedPdfUrl,
+  getHfSettings,
+  hfAnalyticsOverview,
+  hfAnalyzeImage,
+  hfDeleteHistoryItem,
+  hfGetHistoryItem,
+  hfGetJob,
+  hfHealth,
+  hfHistoryStats,
+  hfListHistory,
+  hfListModels,
+  hfStartAudioJob,
+  hfStartVideoJob,
+  hfUpdateHistoryItem,
+  saveHfSettings,
+} from "./hfAdapter";
+
+export { IS_HF_SPACE_MODE, HF_SPACE_URL, resolveHfPdfUrl } from "./hfAdapter";
 
 const BASE = "/api";
 const TOKEN_KEY = "vl_access_token";
@@ -62,11 +82,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export const api = {
-  health: () => request<HealthResponse>("/health"),
+const SERVER_ONLY_MSG =
+  "Accounts, API keys, and billing quotas require the self-hosted FastAPI backend.";
 
-  // Auth & SaaS Workspace
+export const api = {
+  health: (): Promise<HealthResponse> =>
+    IS_HF_SPACE_MODE ? hfHealth() : request<HealthResponse>("/health"),
+
+  // Auth & SaaS Workspace (FastAPI mode only)
   register: async (body: { email: string; full_name: string; password: string }) => {
+    if (IS_HF_SPACE_MODE) throw new Error(SERVER_ONLY_MSG);
     const res = await request<AuthResponse>("/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -76,6 +101,7 @@ export const api = {
     return res;
   },
   login: async (body: { email: string; password: string }) => {
+    if (IS_HF_SPACE_MODE) throw new Error(SERVER_ONLY_MSG);
     const res = await request<AuthResponse>("/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -85,50 +111,70 @@ export const api = {
     return res;
   },
   demoLogin: async () => {
+    if (IS_HF_SPACE_MODE) throw new Error(SERVER_ONLY_MSG);
     const res = await request<AuthResponse>("/auth/demo", { method: "POST" });
     setAuthToken(res.access_token);
     return res;
   },
   logout: async () => {
+    if (IS_HF_SPACE_MODE) {
+      setAuthToken(null);
+      return;
+    }
     try {
       await request<{ ok: boolean }>("/auth/logout", { method: "POST" });
     } finally {
       setAuthToken(null);
     }
   },
-  me: () => request<UserProfile>("/auth/me"),
-  updateProfile: (body: { full_name?: string; current_password?: string; new_password?: string }) =>
-    request<UserProfile>("/auth/me", {
+  me: async (): Promise<UserProfile> => {
+    if (IS_HF_SPACE_MODE) throw new Error("Guest mode");
+    return request<UserProfile>("/auth/me");
+  },
+  updateProfile: (body: { full_name?: string; current_password?: string; new_password?: string }) => {
+    if (IS_HF_SPACE_MODE) return Promise.reject(new Error(SERVER_ONLY_MSG));
+    return request<UserProfile>("/auth/me", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    }),
-  switchPlan: (plan: PlanType) =>
-    request<UserProfile>("/auth/plan", {
+    });
+  },
+  switchPlan: (plan: PlanType) => {
+    if (IS_HF_SPACE_MODE) return Promise.reject(new Error(SERVER_ONLY_MSG));
+    return request<UserProfile>("/auth/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ plan }),
-    }),
+    });
+  },
 
   // API Keys
-  listApiKeys: () => request<ApiKeyResponse[]>("/keys"),
-  createApiKey: (name: string) =>
-    request<ApiKeyCreatedResponse>("/keys", {
+  listApiKeys: () =>
+    IS_HF_SPACE_MODE ? Promise.resolve([] as ApiKeyResponse[]) : request<ApiKeyResponse[]>("/keys"),
+  createApiKey: (name: string) => {
+    if (IS_HF_SPACE_MODE) return Promise.reject(new Error(SERVER_ONLY_MSG));
+    return request<ApiKeyCreatedResponse>("/keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
-    }),
-  revokeApiKey: (id: string) =>
-    request<{ revoked: boolean; id: string }>(`/keys/${encodeURIComponent(id)}`, {
+    });
+  },
+  revokeApiKey: (id: string) => {
+    if (IS_HF_SPACE_MODE) return Promise.reject(new Error(SERVER_ONLY_MSG));
+    return request<{ revoked: boolean; id: string }>(`/keys/${encodeURIComponent(id)}`, {
       method: "DELETE",
-    }),
+    });
+  },
 
   // Analytics
-  analyticsOverview: (days = 14) =>
-    request<AnalyticsOverviewResponse>(`/analytics/overview?days=${days}`),
+  analyticsOverview: (days = 14): Promise<AnalyticsOverviewResponse> =>
+    IS_HF_SPACE_MODE
+      ? hfAnalyticsOverview(days)
+      : request<AnalyticsOverviewResponse>(`/analytics/overview?days=${days}`),
 
   // Models & Settings
-  listModels: () => request<ModelInfoResponse[]>("/models"),
+  listModels: (): Promise<ModelInfoResponse[]> =>
+    IS_HF_SPACE_MODE ? hfListModels() : request<ModelInfoResponse[]>("/models"),
   loadModel: (key: string) =>
     request<ModelInfoResponse>(`/models/${encodeURIComponent(key)}/load`, { method: "POST" }),
   unloadModel: (key: string) =>
@@ -137,22 +183,33 @@ export const api = {
       { method: "POST" }
     ),
 
-  getSettings: () => request<SettingsPayload>("/settings"),
-  saveSettings: (payload: SettingsPayload) =>
-    request<SettingsPayload>("/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
-  resetSettings: () => request<SettingsPayload>("/settings/reset", { method: "POST" }),
+  getSettings: (): Promise<SettingsPayload> =>
+    IS_HF_SPACE_MODE ? Promise.resolve(getHfSettings()) : request<SettingsPayload>("/settings"),
+  saveSettings: (payload: SettingsPayload): Promise<SettingsPayload> =>
+    IS_HF_SPACE_MODE
+      ? Promise.resolve(saveHfSettings(payload))
+      : request<SettingsPayload>("/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }),
+  resetSettings: (): Promise<SettingsPayload> => {
+    if (IS_HF_SPACE_MODE) {
+      window.localStorage.removeItem("vl_hf_pipeline_settings_v1");
+      return Promise.resolve(getHfSettings());
+    }
+    return request<SettingsPayload>("/settings/reset", { method: "POST" });
+  },
 
   // Analysis
-  analyzeImage: (file: File) => {
+  analyzeImage: (file: File): Promise<AnalysisResponse> => {
+    if (IS_HF_SPACE_MODE) return hfAnalyzeImage(file, file.name, true);
     const fd = new FormData();
     fd.append("file", file);
     return request<AnalysisResponse>("/analyze/image", { method: "POST", body: fd });
   },
-  analyzeFrame: (blob: Blob, persist = false) => {
+  analyzeFrame: (blob: Blob, persist = false): Promise<AnalysisResponse> => {
+    if (IS_HF_SPACE_MODE) return hfAnalyzeImage(blob, "webcam-frame.jpg", persist);
     const fd = new FormData();
     fd.append("file", blob, "webcam-frame.jpg");
     return request<AnalysisResponse>(`/analyze/frame?persist=${persist}`, {
@@ -165,17 +222,20 @@ export const api = {
     files.forEach((f) => fd.append("files", f));
     return request<BatchAnalysisResponse>("/analyze/batch", { method: "POST", body: fd });
   },
-  startVideoJob: (file: File) => {
+  startVideoJob: (file: File): Promise<JobStatus> => {
+    if (IS_HF_SPACE_MODE) return Promise.resolve(hfStartVideoJob(file));
     const fd = new FormData();
     fd.append("file", file);
     return request<JobStatus>("/analyze/video", { method: "POST", body: fd });
   },
-  startAudioJob: (file: File) => {
+  startAudioJob: (file: File): Promise<JobStatus> => {
+    if (IS_HF_SPACE_MODE) return Promise.resolve(hfStartAudioJob(file));
     const fd = new FormData();
     fd.append("file", file);
     return request<JobStatus>("/analyze/audio", { method: "POST", body: fd });
   },
-  getJob: (jobId: string) => request<JobStatus>(`/jobs/${encodeURIComponent(jobId)}`),
+  getJob: (jobId: string): Promise<JobStatus> =>
+    IS_HF_SPACE_MODE ? Promise.resolve(hfGetJob(jobId)) : request<JobStatus>(`/jobs/${encodeURIComponent(jobId)}`),
 
   async pollJob(
     jobId: string,
@@ -202,26 +262,36 @@ export const api = {
     sort_dir?: string;
     page?: number;
     page_size?: number;
-  }) => {
+  }): Promise<HistoryListResponse> => {
+    if (IS_HF_SPACE_MODE) return hfListHistory(params);
     const sp = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== "" && v !== false) sp.set(k, String(v));
     });
     return request<HistoryListResponse>(`/history?${sp.toString()}`);
   },
-  historyStats: () => request<HistoryStats>("/history/stats"),
-  getHistoryItem: (id: string) => request<AnalysisResponse>(`/history/${encodeURIComponent(id)}`),
-  updateHistoryItem: (id: string, body: { is_starred?: boolean; notes?: string }) =>
-    request<AnalysisResponse>(`/history/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  historyStats: (): Promise<HistoryStats> =>
+    IS_HF_SPACE_MODE ? hfHistoryStats() : request<HistoryStats>("/history/stats"),
+  getHistoryItem: (id: string): Promise<AnalysisResponse> =>
+    IS_HF_SPACE_MODE ? hfGetHistoryItem(id) : request<AnalysisResponse>(`/history/${encodeURIComponent(id)}`),
+  updateHistoryItem: (id: string, body: { is_starred?: boolean; notes?: string }): Promise<AnalysisResponse> =>
+    IS_HF_SPACE_MODE
+      ? hfUpdateHistoryItem(id, body)
+      : request<AnalysisResponse>(`/history/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
   deleteHistoryItem: (id: string) =>
-    request<{ deleted: boolean; id: string }>(`/history/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
+    IS_HF_SPACE_MODE
+      ? hfDeleteHistoryItem(id)
+      : request<{ deleted: boolean; id: string }>(`/history/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        }),
 
-  pdfUrl: (id: string) => `${BASE}/history/${encodeURIComponent(id)}/report.pdf`,
+  pdfUrl: (id: string) =>
+    IS_HF_SPACE_MODE
+      ? (getCachedPdfUrl(id) ?? "#")
+      : `${BASE}/history/${encodeURIComponent(id)}/report.pdf`,
   jsonUrl: (id: string) => `${BASE}/history/${encodeURIComponent(id)}/report.json`,
 };

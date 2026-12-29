@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
-import { api } from "../../lib/api";
+import { IS_HF_SPACE_MODE, api } from "../../lib/api";
+import { BACKEND_DEFAULTS } from "../../lib/constants";
 import { Link } from "../../lib/router";
 import type { UserProfile } from "../../types/api";
 import { Button, Input } from "../../components/ui";
@@ -67,6 +68,29 @@ export function AuthPage({ mode, onSuccess }: AuthPageProps) {
       setDemoLoading(false);
     }
   };
+
+  if (IS_HF_SPACE_MODE) {
+    return (
+      <div className="mx-auto flex max-w-md flex-col justify-center px-6 py-16">
+        <div className="vl-panel p-6 sm:p-8 space-y-4">
+          <h1 className="vl-page-title">No account needed</h1>
+          <p className="text-[14px] vl-muted">
+            This hosted web app connects directly to the public ZeroGPU Space. You can analyze images, video, and audio immediately without signing up.
+          </p>
+          <p className="text-[14px] vl-muted">
+            Server accounts, API keys, and workspace quotas are available when you self-host the FastAPI backend from{" "}
+            <a href={BACKEND_DEFAULTS.repoUrl} target="_blank" rel="noreferrer">
+              GitHub
+            </a>
+            .
+          </p>
+          <Link to="/app/analyze" className="vl-btn vl-btn-primary w-full">
+            Analyze a file
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex max-w-md flex-col justify-center px-6 py-16">

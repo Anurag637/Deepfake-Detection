@@ -61,6 +61,7 @@ const FAQS = [
 
 export function HomePage() {
   const [sample, setSample] = useState<AnalysisResponse | null>(null);
+  const [sampleFailed, setSampleFailed] = useState(false);
   const [mediaTab, setMediaTab] = useState("image");
 
   useEffect(() => {
@@ -68,8 +69,9 @@ export function HomePage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.id) setSample(data as AnalysisResponse);
+        else setSampleFailed(true);
       })
-      .catch(() => {});
+      .catch(() => setSampleFailed(true));
   }, []);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8000";
@@ -113,6 +115,15 @@ export function HomePage() {
                 afterLabel="Heatmap"
                 maxHeight="360px"
               />
+            ) : sampleFailed ? (
+              <div className="flex h-[260px] flex-col items-center justify-center gap-3 px-4 text-center">
+                <p className="text-[14px]" style={{ color: "var(--stage-text)" }}>
+                  Sample assets are not bundled in this static build.
+                </p>
+                <Link to="/app/analyze" className="vl-btn vl-btn-primary vl-btn-sm">
+                  Analyze your own file
+                </Link>
+              </div>
             ) : (
               <Skeleton height="320px" />
             )}
@@ -120,6 +131,11 @@ export function HomePage() {
 
           {sample ? (
             <VerdictPanel analysis={sample} isSample compact />
+          ) : sampleFailed ? (
+            <div className="vl-panel p-5 space-y-2">
+              <p className="text-[14px] font-semibold">Live ZeroGPU analysis</p>
+              <p className="text-[13px] vl-muted">{ESTIMATE_DISCLAIMER}</p>
+            </div>
           ) : (
             <div className="vl-panel p-5 space-y-3">
               <Skeleton height="24px" width="120px" />

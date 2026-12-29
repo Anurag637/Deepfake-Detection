@@ -9,8 +9,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { api } from "../../lib/api";
-import { SANDBOX_PLANS } from "../../lib/constants";
+import { IS_HF_SPACE_MODE, api } from "../../lib/api";
+import { BACKEND_DEFAULTS, SANDBOX_PLANS } from "../../lib/constants";
 import { nextMonthResetDate } from "../../lib/format";
 import { Link } from "../../lib/router";
 import { useTheme } from "../../lib/theme";
@@ -50,6 +50,23 @@ export function UsagePage({
   useEffect(() => {
     load();
   }, [user?.id]);
+
+  if (IS_HF_SPACE_MODE) {
+    return (
+      <div className="vl-panel">
+        <EmptyState
+          icon={<CreditCard size={28} />}
+          title="Powered by free Hugging Face ZeroGPU"
+          description="ZeroGPU manages daily GPU quota automatically per visitor on Hugging Face. Sandbox plan switching is available when self-hosting the FastAPI backend."
+          action={
+            <a href={BACKEND_DEFAULTS.repoUrl} target="_blank" rel="noreferrer" className="vl-btn vl-btn-secondary">
+              View self-hosting repo
+            </a>
+          }
+        />
+      </div>
+    );
+  }
 
   if (!user) {
     return (

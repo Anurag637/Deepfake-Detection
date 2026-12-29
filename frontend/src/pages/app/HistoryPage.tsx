@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
-import { api } from "../../lib/api";
+import { IS_HF_SPACE_MODE, api } from "../../lib/api";
 import { formatShortDate, verdictMeta } from "../../lib/format";
 import { Link, useRouter } from "../../lib/router";
 import type { HistoryItemSummary } from "../../types/api";
@@ -263,7 +263,9 @@ export function HistoryPage() {
       />
 
       <p className="text-[12px] vl-muted">
-        Filters, sort order, and page are stored in the URL. Date-range filtering requires adding <code className="vl-mono">date_from</code>/<code className="vl-mono">date_to</code> parameters to <code className="vl-mono">GET /api/history</code> in the backend.
+        {IS_HF_SPACE_MODE
+          ? "History is stored locally in this browser via IndexedDB (not on the public Space). "
+          : "Filters, sort order, and page are stored in the URL. Date-range filtering requires adding date_from/date_to parameters to GET /api/history in the backend."}
       </p>
 
       <Modal

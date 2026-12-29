@@ -11,8 +11,11 @@ Aligned with AGENTS.md design rules:
 
 from __future__ import annotations
 
+import base64
 import html
 import inspect
+import io
+import mimetypes
 import os
 import re
 import shutil
@@ -160,6 +163,153 @@ def _save_pdf_temp(analysis) -> str:
     with os.fdopen(fd, "wb") as f:
         f.write(pdf_bytes)
     return path
+
+
+def _artifact_to_data_url(analysis_id: str, url: str | None, max_side: int = 960) -> str | None:
+    if not url:
+        return None
+    if url.startswith("data:"):
+        return url
+    fname = url.rsplit("/", 1)[-1]
+    try:
+        p = artifact_path(analysis_id, fname)
+        if not p.exists():
+            return None
+        with Image.open(p) as im:
+            rgb = im.convert("RGB")
+            w, h = rgb.size
+            if max(w, h) > max_side:
+                scale = max_side / max(w, h)
+                rgb = rgb.resize((int(w * scale), int(h * scale)), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=84, optimize=True)
+            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+            return f"data:image/jpeg;base64,{encoded}"
+    except Exception:
+        return None
+
+
+def _serialize_analysis_for_api(res) -> dict:
+    """Return AnalysisResponse-shaped dict with inline data-URL images for static React clients."""
+    data = res.model_dump(mode="json")
+    aid = res.id
+    artifacts = {}
+    for key, url in (res.artifacts or {}).items():
+        data_url = _artifact_to_data_url(aid, url, max_side=1024)
+        if data_url:
+            artifacts[key] = data_url
+    data["artifacts"] = artifacts
+    data["thumbnail_url"] = (
+        artifacts.get("original")
+        or artifacts.get("spectrogram")
+        or _artifact_to_data_url(aid, res.thumbnail_url, max_side=360)
+    )
+    if data.get("faces"):
+        for fc in data["faces"]:
+            if fc.get("crop_artifact"):
+                fc["crop_artifact"] = _artifact_to_data_url(aid, fc["crop_artifact"], max_side=280)
+    if data.get("temporal") and data["temporal"].get("frames"):
+        for fr in data["temporal"]["frames"]:
+            if fr.get("keyframe_artifact"):
+                fr["keyframe_artifact"] = _artifact_to_data_url(aid, fr["keyframe_artifact"], max_side=420)
+    if data.get("audio_forensics") and data["audio_forensics"].get("artifacts"):
+        a_arts = {}
+        for k, u in data["audio_forensics"]["artifacts"].items():
+            du = _artifact_to_data_url(aid, u, max_side=1024)
+            if du:
+                a_arts[k] = du
+        data["audio_forensics"]["artifacts"] = a_arts
+    if data.get("image_forensics") and data["image_forensics"].get("artifacts"):
+        i_arts = {}
+        for k, u in data["image_forensics"]["artifacts"].items():
+            du = _artifact_to_data_url(aid, u, max_side=960)
+            if du:
+                i_arts[k] = du
+        data["image_forensics"]["artifacts"] = i_arts
+    return data
+
+
+def api_health():
+    return {
+        "status": "ok",
+        "version": settings.app_version,
+        "device": "cuda:0" if torch.cuda.is_available() else "cpu",
+        "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "ZeroGPU (on-demand)",
+        "gpu_memory_gb": None,
+        "cuda_available": bool(torch.cuda.is_available()),
+        "loaded_models": registry.list_loaded_keys(),
+        "total_scans": 0,
+        "ffmpeg_via_pyav": True,
+    }
+
+
+def api_list_models():
+    cfg = default_settings_payload()
+    return [m.model_dump(mode="json") for m in registry.describe_models(cfg)]
+
+
+@_gpu_decorator(30)
+def api_analyze_image(file_path: str | None, enable_saliency: bool = True, enable_faces: bool = True):
+    _cleanup_old_temp_files()
+    _sync_device()
+    p = _extract_path(file_path)
+    raw = _validate_file(p, ALLOWED_IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, "image")
+    cfg = default_settings_payload().model_copy(
+        update={"enable_saliency": bool(enable_saliency), "analyze_faces": bool(enable_faces)}
+    )
+    mime = mimetypes.guess_type(p.name)[0] or "image/jpeg"
+    db = SessionLocal()
+    try:
+        res = run_image_analysis(
+            db, raw_bytes=raw, filename=p.name, mime_type=mime, user_settings=cfg, persist=False
+        )
+    finally:
+        db.close()
+    payload = _serialize_analysis_for_api(res)
+    pdf_path = _save_pdf_temp(res)
+    return payload, pdf_path
+
+
+@_gpu_decorator(75)
+def api_analyze_video(file_path: str | None, max_frames: int = 10, check_audio: bool = True):
+    _cleanup_old_temp_files()
+    _sync_device()
+    p = _extract_path(file_path)
+    raw = _validate_file(p, ALLOWED_VIDEO_EXTENSIONS, MAX_VIDEO_BYTES, "video")
+    cfg = default_settings_payload().model_copy(
+        update={"video_max_frames": max(4, min(24, int(max_frames))), "analyze_video_audio": bool(check_audio)}
+    )
+    mime = mimetypes.guess_type(p.name)[0] or "video/mp4"
+    db = SessionLocal()
+    try:
+        res = run_video_analysis(
+            db, raw_bytes=raw, filename=p.name, mime_type=mime, user_settings=cfg
+        )
+    finally:
+        db.close()
+    payload = _serialize_analysis_for_api(res)
+    pdf_path = _save_pdf_temp(res)
+    return payload, pdf_path
+
+
+@_gpu_decorator(45)
+def api_analyze_audio(file_path: str | None):
+    _cleanup_old_temp_files()
+    _sync_device()
+    p = _extract_path(file_path)
+    raw = _validate_file(p, ALLOWED_AUDIO_EXTENSIONS, MAX_AUDIO_BYTES, "audio")
+    cfg = default_settings_payload()
+    mime = mimetypes.guess_type(p.name)[0] or "audio/wav"
+    db = SessionLocal()
+    try:
+        res = run_audio_analysis(
+            db, raw_bytes=raw, filename=p.name, mime_type=mime, user_settings=cfg
+        )
+    finally:
+        db.close()
+    payload = _serialize_analysis_for_api(res)
+    pdf_path = _save_pdf_temp(res)
+    return payload, pdf_path
 
 
 def _verdict_meta(verdict: str) -> tuple[str, str]:
@@ -538,15 +688,27 @@ html, body, .gradio-container {
 }
 
 .gradio-container {
-  max-width: 1280px !important;
-  margin: 0 auto !important;
-  padding: 16px 24px 40px 24px !important;
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 16px 32px 40px 32px !important;
 }
 
 footer { display: none !important; }
 
-/* Flat borders, 6px radius, no shadows/gradients */
-.gr-box, .gr-panel, .gr-form, .block, .form {
+/* Remove blanket double-borders around Gradio structural wrappers */
+.gr-group, .gr-row, .gr-column, .contain, .gradio-container > .main {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.block.padded {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+.gr-box, .gr-panel, .gr-form, .form {
   background: var(--surface) !important;
   border-color: var(--border) !important;
   border-radius: var(--radius) !important;
@@ -1082,6 +1244,45 @@ with gr.Blocks(**_blocks_kwargs) as demo:
         '<span><a href="https://github.com/Anurag637/Deepfake-Detection" target="_blank" rel="noreferrer">GitHub</a> · MIT license</span>'
         '</div>'
     )
+
+    # Hidden JSON endpoints for external custom React frontend (Vercel / HF Static Space)
+    with gr.Group(visible=False):
+        _api_img_file = gr.File(file_types=["image"])
+        _api_sal = gr.Checkbox(value=True)
+        _api_faces = gr.Checkbox(value=True)
+        _api_vid_file = gr.File(file_types=["video"])
+        _api_vid_frames = gr.Number(value=10, precision=0)
+        _api_vid_audio = gr.Checkbox(value=True)
+        _api_aud_file = gr.File(file_types=["audio"])
+        _api_json_out = gr.JSON()
+        _api_pdf_out = gr.File()
+
+        _btn_api_health = gr.Button("api_health")
+        _btn_api_models = gr.Button("api_models")
+        _btn_api_img = gr.Button("api_img")
+        _btn_api_vid = gr.Button("api_vid")
+        _btn_api_aud = gr.Button("api_aud")
+
+        _btn_api_health.click(api_health, inputs=None, outputs=[_api_json_out], api_name="api_health")
+        _btn_api_models.click(api_list_models, inputs=None, outputs=[_api_json_out], api_name="api_list_models")
+        _btn_api_img.click(
+            api_analyze_image,
+            inputs=[_api_img_file, _api_sal, _api_faces],
+            outputs=[_api_json_out, _api_pdf_out],
+            api_name="api_analyze_image",
+        )
+        _btn_api_vid.click(
+            api_analyze_video,
+            inputs=[_api_vid_file, _api_vid_frames, _api_vid_audio],
+            outputs=[_api_json_out, _api_pdf_out],
+            api_name="api_analyze_video",
+        )
+        _btn_api_aud.click(
+            api_analyze_audio,
+            inputs=[_api_aud_file],
+            outputs=[_api_json_out, _api_pdf_out],
+            api_name="api_analyze_audio",
+        )
 
 if __name__ == "__main__":
     demo.queue(max_size=12).launch(**_launch_kwargs)

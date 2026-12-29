@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, CameraOff, Pause, Play, Save } from "lucide-react";
-import { api } from "../../lib/api";
+import { IS_HF_SPACE_MODE, api } from "../../lib/api";
 import { ESTIMATE_DISCLAIMER } from "../../lib/constants";
 import { verdictMeta } from "../../lib/format";
 import type { AnalysisResponse } from "../../types/api";
@@ -135,9 +135,10 @@ export function LiveMonitorPage({ onSaved }: { onSaved?: () => void }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[14px] vl-muted max-w-2xl">
-          Camera access is requested only after you click Start. Frames sent to{" "}
-          <code className="vl-mono">POST /api/analyze/frame</code> are still saved on the backend disk under{" "}
-          <code className="vl-mono">data/artifacts/</code> even when not saved to History (backend pipeline writes resized JPEG and face crops unconditionally).
+          Camera access is requested only after you click Start.{" "}
+          {IS_HF_SPACE_MODE
+            ? "Each frame is sent to the public ZeroGPU Space and auto-deleted from temporary storage after 30 minutes."
+            : "Frames sent to POST /api/analyze/frame are still saved on the backend disk under data/artifacts/ even when not saved to History (backend pipeline writes resized JPEG and face crops unconditionally)."}
         </p>
 
         <div className="flex flex-wrap items-center gap-2">

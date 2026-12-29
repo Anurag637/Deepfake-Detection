@@ -1,6 +1,6 @@
 import { AlertTriangle, Download, FileJson } from "lucide-react";
 import type { AnalysisResponse } from "../../types/api";
-import { api } from "../../lib/api";
+import { IS_HF_SPACE_MODE, api, resolveHfPdfUrl } from "../../lib/api";
 import { ESTIMATE_DISCLAIMER } from "../../lib/constants";
 import { verdictMeta } from "../../lib/format";
 import { Badge, Button, ScoreBar } from "../ui";
@@ -118,14 +118,50 @@ export function VerdictPanel({ analysis, isSample = false, compact = false }: Ve
         <>
           <hr className="vl-divider" />
           <div className="flex flex-col gap-2">
-            <a href={api.pdfUrl(analysis.id)} download className="vl-btn vl-btn-primary w-full">
-              <Download size={15} aria-hidden="true" />
-              Download PDF report
-            </a>
-            <a href={api.jsonUrl(analysis.id)} download className="vl-btn vl-btn-secondary w-full">
-              <FileJson size={15} aria-hidden="true" />
-              Export JSON
-            </a>
+            {IS_HF_SPACE_MODE ? (
+              <>
+                <Button
+                  variant="primary"
+                  className="w-full"
+                  onClick={async () => {
+                    const url = await resolveHfPdfUrl(analysis.id);
+                    if (url) window.open(url, "_blank", "noreferrer");
+                  }}
+                >
+                  <Download size={15} aria-hidden="true" />
+                  Download PDF report
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => {
+                    const blob = new Blob([JSON.stringify(analysis, null, 2)], {
+                      type: "application/json",
+                    });
+                    const u = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = u;
+                    a.download = `verilens_${analysis.id.slice(0, 8)}.json`;
+                    a.click();
+                    URL.revokeObjectURL(u);
+                  }}
+                >
+                  <FileJson size={15} aria-hidden="true" />
+                  Export JSON
+                </Button>
+              </>
+            ) : (
+              <>
+                <a href={api.pdfUrl(analysis.id)} download className="vl-btn vl-btn-primary w-full">
+                  <Download size={15} aria-hidden="true" />
+                  Download PDF report
+                </a>
+                <a href={api.jsonUrl(analysis.id)} download className="vl-btn vl-btn-secondary w-full">
+                  <FileJson size={15} aria-hidden="true" />
+                  Export JSON
+                </a>
+              </>
+            )}
           </div>
         </>
       )}
