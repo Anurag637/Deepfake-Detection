@@ -178,14 +178,14 @@ export function AnalyzePage({
   const previewNode =
     files.length > 0 && previewUrl ? (
       <div
-        className="vl-stage flex items-center justify-center overflow-hidden p-2"
+        className="vl-stage mx-auto flex w-fit max-w-full items-center justify-center overflow-hidden p-2"
         style={{ maxBlockSize: "340px" }}
       >
         {mode === "image" && (
           <img
             src={previewUrl}
             alt="Selected image preview"
-            className="block max-h-[320px] max-w-full object-contain"
+            className="block max-h-[320px] max-w-full rounded-[4px] object-contain"
           />
         )}
         {mode === "video" && (
@@ -193,11 +193,11 @@ export function AnalyzePage({
             src={previewUrl}
             controls
             playsInline
-            className="block max-h-[320px] max-w-full"
+            className="block max-h-[320px] max-w-full rounded-[4px]"
           />
         )}
         {mode === "audio" && (
-          <audio src={previewUrl} controls className="w-full max-w-lg py-6" />
+          <audio src={previewUrl} controls className="w-full min-w-[280px] max-w-lg py-6" />
         )}
       </div>
     ) : null;

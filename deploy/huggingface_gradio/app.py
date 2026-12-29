@@ -688,10 +688,10 @@ html, body, .gradio-container {
 }
 
 .gradio-container {
-  max-width: none !important;
+  max-width: 1180px !important;
   width: 100% !important;
-  margin: 0 !important;
-  padding: 16px 32px 40px 32px !important;
+  margin: 0 auto !important;
+  padding: 20px 24px 48px 24px !important;
 }
 
 footer { display: none !important; }
