@@ -31,6 +31,30 @@ export const HF_SPACE_URL = (
 export const IS_HF_SPACE_MODE = HF_SPACE_URL.length > 0;
 
 const SETTINGS_STORAGE_KEY = "vl_hf_pipeline_settings_v1";
+const HF_TOKEN_SESSION_KEY = "vl_hf_user_token";
+
+export function getHfUserToken(): string {
+  try {
+    return window.sessionStorage.getItem(HF_TOKEN_SESSION_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setHfUserToken(token: string): void {
+  try {
+    const clean = token.trim();
+    if (clean) window.sessionStorage.setItem(HF_TOKEN_SESSION_KEY, clean);
+    else window.sessionStorage.removeItem(HF_TOKEN_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function hfAuthHeaders(): Record<string, string> {
+  const tok = getHfUserToken();
+  return tok ? { Authorization: `Bearer ${tok}` } : {};
+}
 
 const DEFAULT_HF_SETTINGS: SettingsPayload = {
   enabled_models: {},
@@ -102,6 +126,7 @@ async function uploadToGradio(file: File | Blob, filename: string): Promise<Grad
   fd.append("files", file, filename);
   const res = await fetch(`${HF_SPACE_URL}/gradio_api/upload`, {
     method: "POST",
+    headers: { ...hfAuthHeaders() },
     body: fd,
   });
   if (!res.ok) {
@@ -125,7 +150,7 @@ async function callGradioEndpoint<T = unknown[]>(
 ): Promise<T> {
   const startRes = await fetch(`${HF_SPACE_URL}/gradio_api/call/${apiName}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...hfAuthHeaders() },
     body: JSON.stringify({ data }),
     signal,
   });
@@ -139,7 +164,7 @@ async function callGradioEndpoint<T = unknown[]>(
   }
 
   const sseRes = await fetch(`${HF_SPACE_URL}/gradio_api/call/${apiName}/${eventId}`, {
-    headers: { Accept: "text/event-stream" },
+    headers: { Accept: "text/event-stream", ...hfAuthHeaders() },
     signal,
   });
   if (!sseRes.ok || !sseRes.body) {

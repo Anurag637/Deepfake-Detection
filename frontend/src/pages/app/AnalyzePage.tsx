@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown } from "lucide-react";
-import { api } from "../../lib/api";
+import { IS_HF_SPACE_MODE, api } from "../../lib/api";
+import { getHfUserToken, setHfUserToken } from "../../lib/hfAdapter";
 import {
   AUDIO_ACCEPT,
   BACKEND_DEFAULTS,
@@ -63,6 +64,7 @@ export function AnalyzePage({
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState<SettingsPayload | null>(null);
   const [savingOpts, setSavingOpts] = useState(false);
+  const [hfToken, setHfToken] = useState(() => (IS_HF_SPACE_MODE ? getHfUserToken() : ""));
   const abortRef = useRef<AbortController | null>(null);
 
   const cfg = MODE_CONFIG[mode];
@@ -329,7 +331,45 @@ export function AnalyzePage({
           </div>
         )}
 
-        {error && <ErrorState title="Analysis failed" message={error} />}
+        {error && (
+          <div className="space-y-3">
+            <ErrorState title="Analysis failed" message={error} />
+            {IS_HF_SPACE_MODE && /ZeroGPU|quota|limit/i.test(error) && (
+              <div
+                className="rounded-[6px] border p-4 space-y-2"
+                style={{ borderColor: "var(--border)", background: "var(--bg)" }}
+              >
+                <p className="text-[14px] font-medium">
+                  Need more daily ZeroGPU runs?
+                </p>
+                <p className="text-[13px] vl-muted">
+                  Anonymous visitors share a small daily limit. Paste your own free Hugging Face{" "}
+                  <strong>Read</strong> token from{" "}
+                  <a
+                    href="https://huggingface.co/settings/tokens"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    huggingface.co/settings/tokens
+                  </a>
+                  . It is kept only in this tab&apos;s sessionStorage and sent only to Hugging Face.
+                </p>
+                <div className="max-w-md">
+                  <Input
+                    label="Optional Hugging Face Read token"
+                    type="password"
+                    placeholder="hf_..."
+                    value={hfToken}
+                    onChange={(e) => {
+                      setHfToken(e.target.value);
+                      setHfUserToken(e.target.value);
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[13px] vl-muted">
