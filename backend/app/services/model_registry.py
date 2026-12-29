@@ -425,12 +425,15 @@ class ModelRegistry:
                     seg_clean = np.asarray(seg, dtype=np.float32)
                     if seg_clean.size < 1600:
                         seg_clean = np.pad(seg_clean, (0, 1600 - seg_clean.size))
-                    inputs = entry.processor(
-                        seg_clean,
-                        sampling_rate=16000,
-                        return_tensors="pt",
-                        padding=True,
-                    )
+                    proc_name = type(entry.processor).__name__
+                    proc_kwargs: dict[str, Any] = {
+                        "sampling_rate": 16000,
+                        "return_tensors": "pt",
+                    }
+                    # ASTFeatureExtractor pads/truncates to fixed mel max_length internally
+                    if "AST" not in proc_name:
+                        proc_kwargs["padding"] = True
+                    inputs = entry.processor(seg_clean, **proc_kwargs)
                     inputs = {k: v.to(device=entry.device, dtype=entry.dtype) for k, v in inputs.items()}
                     with torch.inference_mode():
                         logits = entry.model(**inputs).logits

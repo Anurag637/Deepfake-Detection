@@ -205,6 +205,17 @@ def _render_verdict_card(res) -> str:
         tag = "Fake" if res.audio_score >= 0.55 else ("Suspicious" if res.audio_score >= 0.35 else "Real")
         c = "#f87171" if res.audio_score >= 0.55 else ("#fbbf24" if res.audio_score >= 0.35 else "#34d399")
         chips.append(f'<span class="vl-chip">Audio <strong style="color:{c}!important;">{tag} {res.audio_score * 100:.0f}%</strong></span>')
+    # Also show per-model score pills on audio-only scans so users see exact ensemble votes
+    if not res.model_scores and res.audio_model_scores:
+        for ms in res.audio_model_scores:
+            if ms.error:
+                continue
+            m_tag = "Fake" if ms.fake_probability >= 0.55 else ("Suspicious" if ms.fake_probability >= 0.35 else "Real")
+            mc = "#f87171" if ms.fake_probability >= 0.55 else ("#fbbf24" if ms.fake_probability >= 0.35 else "#34d399")
+            chips.append(
+                f'<span class="vl-chip">{html.escape(ms.short_name)} '
+                f'<strong style="color:{mc}!important;">{m_tag} {ms.fake_probability * 100:.0f}%</strong></span>'
+            )
     chips_html = "".join(chips)
 
     reasons = [f"<li>{html.escape(f.title)}</li>" for f in res.findings[:3]]
@@ -348,7 +359,7 @@ def analyze_image_ui(file_path: str | None, enable_saliency: bool, enable_faces:
     )
 
 
-@_gpu_decorator(60)
+@_gpu_decorator(75)
 def analyze_video_ui(file_path: str | None, max_frames: int, check_audio: bool):
     _cleanup_old_temp_files()
     _sync_device()
@@ -403,7 +414,7 @@ def analyze_video_ui(file_path: str | None, max_frames: int, check_audio: bool):
     )
 
 
-@_gpu_decorator(25)
+@_gpu_decorator(45)
 def analyze_audio_ui(file_path: str | None):
     _cleanup_old_temp_files()
     _sync_device()
@@ -752,7 +763,7 @@ with gr.Blocks(**_blocks_kwargs) as demo:
         '</div>'
         '</div>'
         '<div class="vl-ribbon">'
-        '<div class="vl-rib-item"><strong>6 Open-Weight Detectors</strong><span>4 Vision + 2 Audio Ensemble</span></div>'
+        '<div class="vl-rib-item"><strong>7 Open-Weight Detectors</strong><span>4 Vision + 3 Audio Ensemble</span></div>'
         '<div class="vl-rib-item"><strong>Visual Proof Maps</strong><span>Saliency · ELA · FFT · Noise</span></div>'
         '<div class="vl-rib-item"><strong>Temporal Video Check</strong><span>Face Tracking + Timeline Chart</span></div>'
         '<div class="vl-rib-item"><strong>Audit Export &amp; Privacy</strong><span>SHA-256 PDF · 30m Auto-Delete</span></div>'
@@ -868,8 +879,8 @@ with gr.Blocks(**_blocks_kwargs) as demo:
                 with gr.Column(scale=1):
                     aud_guide = gr.HTML(
                         _guide_card_html(
-                            "Dual-Model Audio Pipeline",
-                            "Dual Wav2Vec2 consensus score, Mel-scale spectrogram, shaded waveform risk windows & acoustic indicators.",
+                            "3-Model Audio Ensemble",
+                            "AST-ASVspoof5 + XLSR-53 multilingual (incl. Hindi & modern TTS) + Wav2Vec2-v2, Mel-scale spectrogram & waveform.",
                         )
                     )
                     with gr.Group(visible=False) as aud_result_top:

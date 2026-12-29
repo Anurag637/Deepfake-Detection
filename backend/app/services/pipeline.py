@@ -408,11 +408,19 @@ def run_audio_analysis(
         tmp_path.unlink(missing_ok=True)
 
     audio_score, agreement = _weighted_score(audio_model_scores)
+    valid_audio = [s for s in audio_model_scores if s.error is None and s.weight > 0]
     fusion: dict[str, float] = {}
     if audio_score is not None:
-        fusion["Wav2Vec2 Voice Ensemble"] = 0.85
+        fusion["Audio Neural Ensemble"] = 0.85
         fusion["Acoustic Forensics"] = 0.15
-        fake_prob = 0.85 * audio_score + 0.15 * audio_forensics.heuristic_risk
+        blended = 0.85 * audio_score + 0.15 * audio_forensics.heuristic_risk
+        # Disagreement-safe floor: if one modern detector flags strong synthetic audio (>=70%),
+        # do not allow an older detector outputting 0% to silence the warning into "Likely Real"
+        max_audio = max(s.fake_probability for s in valid_audio) if valid_audio else audio_score
+        if max_audio >= 0.70 and blended < 0.42:
+            fake_prob = max(blended, round(0.58 * max_audio, 4))
+        else:
+            fake_prob = blended
     else:
         fusion["Acoustic Forensics"] = 1.0
         fake_prob = audio_forensics.heuristic_risk

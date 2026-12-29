@@ -343,9 +343,10 @@ def test_enterprise_upgrades_fusion_watermark_timeline_and_audio_ensemble():
     from app.services.image_forensics import detect_corner_watermark_hint
     from app.services.video_analyzer import render_temporal_chart_png
 
-    # Dual-model audio ensemble enabled by default
+    # 3-model diverse audio ensemble enabled by default (AST-ASVspoof5 + XLSR-53 + Wav2Vec2-v2)
+    assert MODEL_SPECS["ast_asvspoof5"].default_enabled is True
+    assert MODEL_SPECS["wav2vec2_xlsr_deepfake"].default_enabled is True
     assert MODEL_SPECS["wav2vec2_audio_v2"].default_enabled is True
-    assert MODEL_SPECS["wav2vec2_audio_v1"].default_enabled is True
 
     # Single-model confidence cap (never 99% from a lone model)
     _v, _r, conf_one = pipeline._classify_verdict(0.0, 1.0, SettingsPayload(), model_count=1)
