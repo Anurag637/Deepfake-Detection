@@ -63,7 +63,10 @@ def _weighted_score(scores: list[ModelScore]) -> tuple[float | None, float]:
 
 
 def _classify_verdict(
-    fake_prob: float, agreement: float, user_settings: SettingsPayload
+    fake_prob: float,
+    agreement: float,
+    user_settings: SettingsPayload,
+    model_count: int = 2,
 ) -> tuple[VerdictType, RiskLevel, float]:
     fake_th = user_settings.fake_threshold
     susp_th = user_settings.suspicious_threshold
@@ -88,7 +91,10 @@ def _classify_verdict(
             risk = "low"
 
     distance = abs(fake_prob - 0.5) * 2.0  # 0..1
-    confidence = float(np.clip(0.58 * distance + 0.42 * agreement, 0.15, 0.99))
+    # Never claim 99% certainty when only a single model evaluated the media
+    max_conf = 0.84 if model_count <= 1 else 0.96
+    raw_conf = 0.58 * distance + 0.42 * agreement
+    confidence = float(np.clip(raw_conf, 0.15, max_conf))
     return verdict, risk, round(confidence, 4)
 
 
@@ -255,7 +261,12 @@ def run_image_analysis(
         fake_prob = max(fake_prob, min(0.97, fake_prob + 0.18))
     fake_prob = round(float(np.clip(fake_prob, 0.0, 1.0)), 4)
 
-    verdict, risk_level, confidence = _classify_verdict(fake_prob, agreement, user_settings)
+    verdict, risk_level, confidence = _classify_verdict(
+        fake_prob,
+        agreement,
+        user_settings,
+        model_count=len([s for s in model_scores if s.error is None]),
+    )
     authenticity_score = round((1.0 - fake_prob) * 100.0, 1)
 
     # Findings synthesis
@@ -407,7 +418,12 @@ def run_audio_analysis(
         fake_prob = audio_forensics.heuristic_risk
     fake_prob = round(float(np.clip(fake_prob, 0.0, 1.0)), 4)
 
-    verdict, risk_level, confidence = _classify_verdict(fake_prob, agreement, user_settings)
+    verdict, risk_level, confidence = _classify_verdict(
+        fake_prob,
+        agreement,
+        user_settings,
+        model_count=len([s for s in audio_model_scores if s.error is None]),
+    )
     authenticity_score = round((1.0 - fake_prob) * 100.0, 1)
 
     findings: list[FindingItem] = []
@@ -534,29 +550,40 @@ def run_video_analysis(
     neural_mean, agreement = _weighted_score(agg_model_scores)
     # Use blend of mean + 90th percentile so brief deepfake insertions still raise the verdict!
     video_neural = (
-        round(float(0.55 * temporal.mean_fake_prob + 0.45 * temporal.p90_fake_prob), 4)
+        round(float(0.50 * temporal.mean_fake_prob + 0.50 * temporal.p90_fake_prob), 4)
         if temporal.frames
         else (neural_mean or 0.5)
     )
+    face_peak = max((fc.fake_probability for fc in face_regions if fc.fake_probability is not None), default=None)
+    visual_risk = (
+        round(float(max(video_neural, 0.55 * video_neural + 0.45 * face_peak)), 4)
+        if face_peak is not None
+        else video_neural
+    )
     audio_score, _ = _weighted_score(audio_model_scores) if audio_model_scores else (None, 1.0)
 
+    # Dominant-risk multimodal fusion:
+    # A deepfake video with clean/unrecognized audio is STILL fake — never let audio=0% erase video=75%!
     fusion: dict[str, float] = {}
-    weighted_sum = 0.0
-    total_w = 0.0
     if audio_score is not None:
-        fusion["Video Frame & Face Ensemble"] = 0.68
-        fusion["Audio Voice Spoof"] = 0.22
-        fusion["Classical & Temporal"] = 0.10
-        weighted_sum = 0.68 * video_neural + 0.22 * audio_score + 0.10 * img_forensics.heuristic_risk
-        total_w = 1.0
+        fusion["Video Frame & Face Risk"] = 0.72
+        fusion["Audio Voice Risk"] = 0.20
+        fusion["Signal Heuristics"] = 0.08
+        blended = 0.72 * visual_risk + 0.20 * audio_score + 0.08 * img_forensics.heuristic_risk
+        dominant = max(visual_risk * 0.96, audio_score * 0.85, blended)
+        fake_prob = round(float(np.clip(dominant, 0.0, 1.0)), 4)
     else:
-        fusion["Video Frame & Face Ensemble"] = 0.86
-        fusion["Classical & Temporal"] = 0.14
-        weighted_sum = 0.86 * video_neural + 0.14 * img_forensics.heuristic_risk
-        total_w = 1.0
+        fusion["Video Frame & Face Risk"] = 0.88
+        fusion["Signal Heuristics"] = 0.12
+        blended = 0.88 * visual_risk + 0.12 * img_forensics.heuristic_risk
+        fake_prob = round(float(np.clip(max(visual_risk * 0.96, blended), 0.0, 1.0)), 4)
 
-    fake_prob = round(float(np.clip(weighted_sum / total_w, 0.0, 1.0)), 4)
-    verdict, risk_level, confidence = _classify_verdict(fake_prob, agreement, user_settings)
+    total_models = len([s for s in agg_model_scores if s.error is None]) + len(
+        [s for s in audio_model_scores if s.error is None]
+    )
+    verdict, risk_level, confidence = _classify_verdict(
+        fake_prob, agreement, user_settings, model_count=total_models
+    )
     authenticity_score = round((1.0 - fake_prob) * 100.0, 1)
 
     # Convert relative filenames to URLs

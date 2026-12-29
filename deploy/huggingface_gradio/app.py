@@ -166,34 +166,69 @@ def _verdict_palette(verdict: str) -> tuple[str, str, str]:
     return "#b91c1c", "#fef2f2", "#fecaca"
 
 
+def _plain_verdict_label(verdict: str, fake_prob: float) -> str:
+    if verdict == "Likely Manipulated":
+        return "LIKELY FAKE / AI-GENERATED"
+    if verdict == "Authentic":
+        return "LIKELY REAL / AUTHENTIC"
+    if verdict == "Suspicious":
+        return "SUSPICIOUS — LEANING FAKE"
+    return "UNCERTAIN — MIXED SIGNALS" if 0.25 <= fake_prob <= 0.75 else "INCONCLUSIVE"
+
+
 def _render_verdict_card(res) -> str:
     fg, bg, border = _verdict_palette(res.verdict)
-    verdict_esc = html.escape(res.verdict)
+    headline = html.escape(_plain_verdict_label(res.verdict, res.fake_probability))
+    pct = max(0.0, min(100.0, res.fake_probability * 100.0))
     summary_esc = html.escape(res.summary)
-    note = ""
-    if res.verdict == "Inconclusive":
-        note = (
-            '<div class="vl-note">'
-            "Our AI models disagreed significantly on this file "
-            f"({res.agreement_score * 100:.0f}% agreement). Review the individual scores and visual maps below."
-            "</div>"
+
+    # Separate Visual vs Audio chips so users immediately see WHICH track triggered
+    chips: list[str] = []
+    if res.neural_score is not None:
+        v_tag = "Fake" if res.neural_score >= 0.55 else ("Suspicious" if res.neural_score >= 0.35 else "Real")
+        chips.append(f'<span class="vl-chip">Visual: <strong>{v_tag} ({res.neural_score * 100:.0f}%)</strong></span>')
+    if res.face_score is not None:
+        f_tag = "Fake" if res.face_score >= 0.55 else ("Suspicious" if res.face_score >= 0.35 else "Real")
+        chips.append(f'<span class="vl-chip">Faces: <strong>{f_tag} ({res.face_score * 100:.0f}%)</strong></span>')
+    if res.audio_score is not None:
+        a_tag = "Fake" if res.audio_score >= 0.55 else ("Suspicious" if res.audio_score >= 0.35 else "Real")
+        chips.append(f'<span class="vl-chip">Audio: <strong>{a_tag} ({res.audio_score * 100:.0f}%)</strong></span>')
+    chips_html = "".join(chips)
+
+    # Top 3 plain-language reasons
+    reasons = [f"<li>{html.escape(f.title)}</li>" for f in res.findings[:3]]
+    if res.audio_score is not None and res.audio_score < 0.2 and (res.face_score or res.neural_score or 0) >= 0.55:
+        reasons.append(
+            "<li>Audio looked clean, but visual cues are strong — newer AI video audio can evade older voice detectors.</li>"
         )
-    return f"""
-    <div class="vl-verdict" style="background:{bg};border-color:{border};">
-      <div class="vl-verdict-head">
-        <span class="vl-verdict-badge" style="color:{fg};border-color:{fg};">{verdict_esc}</span>
-        <span class="vl-meta">{res.processing_ms} ms</span>
-      </div>
-      <div class="vl-kpi-grid">
-        <div class="vl-kpi"><span>Authenticity</span><strong>{res.authenticity_score:.0f}/100</strong></div>
-        <div class="vl-kpi"><span>AI Risk</span><strong>{res.fake_probability * 100:.1f}%</strong></div>
-        <div class="vl-kpi"><span>Confidence</span><strong>{res.confidence * 100:.0f}%</strong></div>
-        <div class="vl-kpi"><span>Agreement</span><strong>{res.agreement_score * 100:.0f}%</strong></div>
-      </div>
-      <p class="vl-verdict-summary">{summary_esc}</p>
-      {note}
-    </div>
-    """
+    if res.verdict == "Inconclusive":
+        reasons.append(
+            f"<li>AI models disagreed ({res.agreement_score * 100:.0f}% agreement). Review individual model scores below.</li>"
+        )
+    reasons_html = f'<ul class="vl-reasons">{"".join(reasons)}</ul>' if reasons else ""
+
+    # No leading 4-space indentation so nothing can ever be misparsed as a Markdown code block
+    return (
+        f'<div class="vl-verdict" style="background:{bg};border-color:{border};">'
+        f'<div class="vl-verdict-head">'
+        f'<span class="vl-verdict-badge" style="color:{fg};border-color:{fg};">{headline}</span>'
+        f'<span class="vl-meta">{res.processing_ms} ms</span>'
+        f'</div>'
+        f'<div class="vl-meter-wrap">'
+        f'<div class="vl-meter-labels"><span>0% Real</span><span>AI Risk: <strong>{pct:.1f}%</strong></span><span>100% Fake</span></div>'
+        f'<div class="vl-meter-track"><div class="vl-meter-fill" style="width:{max(2.0, pct):.1f}%;background:{fg};"></div></div>'
+        f'</div>'
+        f'<div class="vl-chips">{chips_html}</div>'
+        f'<div class="vl-kpi-grid">'
+        f'<div class="vl-kpi"><span>Authenticity</span><strong>{res.authenticity_score:.0f}/100</strong></div>'
+        f'<div class="vl-kpi"><span>AI Risk</span><strong>{pct:.1f}%</strong></div>'
+        f'<div class="vl-kpi"><span>Confidence</span><strong>{res.confidence * 100:.0f}%</strong></div>'
+        f'<div class="vl-kpi"><span>Agreement</span><strong>{res.agreement_score * 100:.0f}%</strong></div>'
+        f'</div>'
+        f'<p class="vl-verdict-summary">{summary_esc}</p>'
+        f'{reasons_html}'
+        f'</div>'
+    )
 
 
 def _format_details_md(res) -> str:
@@ -565,6 +600,42 @@ CUSTOM_CSS = """
   font-family: ui-monospace, monospace;
   color: #0f172a !important;
 }
+.vl-meter-wrap { margin: 14px 0 10px 0; }
+.vl-meter-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem !important;
+  color: #475569 !important;
+  margin-bottom: 5px;
+}
+.vl-meter-labels strong { color: #0f172a !important; font-family: ui-monospace, monospace; }
+.vl-meter-track {
+  width: 100%;
+  height: 10px;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.vl-meter-fill { height: 100%; border-radius: 999px; }
+.vl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.vl-chip {
+  font-size: 0.75rem !important;
+  color: #334155 !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 8px;
+  padding: 3px 9px;
+}
+.vl-chip strong { color: #0f172a !important; }
+.vl-reasons {
+  margin: 10px 0 0 0 !important;
+  padding-left: 18px !important;
+  font-size: 0.81rem !important;
+  color: #1e293b !important;
+  line-height: 1.45;
+}
+.vl-reasons li { margin-bottom: 3px; }
 .vl-verdict-summary {
   margin: 0 !important;
   font-size: 0.86rem !important;
