@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Menu, Moon, Sun } from "lucide-react";
+import { IS_HF_SPACE_MODE } from "../../lib/api";
 import { BACKEND_DEFAULTS } from "../../lib/constants";
 import { Link, useRouter } from "../../lib/router";
 import { useTheme } from "../../lib/theme";
@@ -72,6 +73,10 @@ export function PublicLayout({
                 <Link to="/app" className="vl-btn vl-btn-primary">
                   Open app
                 </Link>
+              ) : IS_HF_SPACE_MODE ? (
+                <Link to="/app/analyze" className="vl-btn vl-btn-primary">
+                  Analyze a file
+                </Link>
               ) : (
                 <>
                   <Link to="/login" className="vl-btn vl-btn-quiet">
@@ -118,6 +123,10 @@ export function PublicLayout({
           {user ? (
             <Link to="/app" onClick={() => setMenuOpen(false)} className="vl-btn vl-btn-primary">
               Open app
+            </Link>
+          ) : IS_HF_SPACE_MODE ? (
+            <Link to="/app/analyze" onClick={() => setMenuOpen(false)} className="vl-btn vl-btn-primary">
+              Analyze a file
             </Link>
           ) : (
             <div className="flex flex-col gap-2">

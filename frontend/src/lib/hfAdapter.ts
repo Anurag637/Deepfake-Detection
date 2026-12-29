@@ -16,7 +16,18 @@ import {
   toHistorySummary,
 } from "./localHistory";
 
-export const HF_SPACE_URL = (import.meta.env.VITE_HF_SPACE_URL ?? "").trim().replace(/\/+$/, "");
+const DEFAULT_HF_SPACE_URL = "https://shiva-1pandey-verilens-ai.hf.space";
+const isHostedStaticFrontend =
+  typeof window !== "undefined" &&
+  (window.location.hostname.endsWith(".vercel.app") ||
+    window.location.hostname.endsWith(".pages.dev") ||
+    window.location.hostname.endsWith(".netlify.app") ||
+    window.location.hostname.endsWith(".hf.space"));
+
+export const HF_SPACE_URL = (
+  (import.meta.env.VITE_HF_SPACE_URL ?? "").trim() ||
+  (isHostedStaticFrontend ? DEFAULT_HF_SPACE_URL : "")
+).replace(/\/+$/, "");
 export const IS_HF_SPACE_MODE = HF_SPACE_URL.length > 0;
 
 const SETTINGS_STORAGE_KEY = "vl_hf_pipeline_settings_v1";

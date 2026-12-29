@@ -14,6 +14,7 @@ import {
   Settings,
   Sun,
 } from "lucide-react";
+import { IS_HF_SPACE_MODE } from "../../lib/api";
 import { BACKEND_DEFAULTS } from "../../lib/constants";
 import { Link, useRouter } from "../../lib/router";
 import { useTheme } from "../../lib/theme";
@@ -204,6 +205,19 @@ export function AppLayout({ title, actions, user, onLogout, children }: AppLayou
                 Sign out
               </button>
             </div>
+          )}
+        </div>
+      ) : IS_HF_SPACE_MODE ? (
+        <div className={isCollapsed ? "flex justify-center" : "space-y-1 px-1"}>
+          {!isCollapsed && (
+            <>
+              <p className="text-[12px] font-medium" style={{ color: "var(--text)" }}>
+                ZeroGPU mode
+              </p>
+              <p className="text-[12px] vl-muted">
+                History saved in this browser.
+              </p>
+            </>
           )}
         </div>
       ) : (
