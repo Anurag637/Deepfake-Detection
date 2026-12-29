@@ -11,6 +11,8 @@ from typing import Callable
 
 import numpy as np
 from PIL import Image, ImageOps
+
+Image.MAX_IMAGE_PIXELS = 25_000_000
 from sqlalchemy.orm import Session
 
 from app.db.models import AnalysisRecord, UsageEvent

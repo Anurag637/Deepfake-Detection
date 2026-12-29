@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.security import get_optional_user
+from app.core.security import get_user_enforcing_mode
 from app.db.database import get_db
 from app.db.models import AnalysisRecord, User
 from app.schemas.analysis import (
@@ -62,7 +62,7 @@ def list_history(
     sort_dir: str = Query(default="desc"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
     stmt = select(AnalysisRecord)
@@ -113,7 +113,7 @@ def list_history(
 
 
 @router.get("/history/stats", response_model=HistoryStats)
-def history_stats(user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
+def history_stats(user: User | None = Depends(get_user_enforcing_mode), db: Session = Depends(get_db)):
     user_filter = [AnalysisRecord.user_id == user.id] if user else []
     total = int(db.scalar(select(func.count(AnalysisRecord.id)).where(*user_filter)) or 0)
     verdict_rows = db.execute(
@@ -159,7 +159,7 @@ def history_stats(user: User | None = Depends(get_optional_user), db: Session = 
 @router.get("/history/{analysis_id}", response_model=AnalysisResponse)
 def get_history_item(
     analysis_id: str,
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
     row = db.get(AnalysisRecord, analysis_id)
@@ -172,7 +172,7 @@ def get_history_item(
 def update_history_item(
     analysis_id: str,
     payload: AnalysisNoteUpdate,
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
     row = db.get(AnalysisRecord, analysis_id)
@@ -190,7 +190,7 @@ def update_history_item(
 @router.delete("/history/{analysis_id}")
 def delete_history_item(
     analysis_id: str,
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
     row = db.get(AnalysisRecord, analysis_id)
@@ -203,9 +203,13 @@ def delete_history_item(
 
 
 @router.get("/history/{analysis_id}/report.pdf")
-def export_pdf_report(analysis_id: str, db: Session = Depends(get_db)):
+def export_pdf_report(
+    analysis_id: str,
+    user: User | None = Depends(get_user_enforcing_mode),
+    db: Session = Depends(get_db),
+):
     row = db.get(AnalysisRecord, analysis_id)
-    if not row:
+    if not row or (user and row.user_id is not None and row.user_id != user.id):
         raise HTTPException(status_code=404, detail="Analysis record not found.")
     analysis = _row_to_response(row)
     pdf_bytes = build_forensic_pdf(analysis)
@@ -218,9 +222,13 @@ def export_pdf_report(analysis_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/history/{analysis_id}/report.json")
-def export_json_report(analysis_id: str, db: Session = Depends(get_db)):
+def export_json_report(
+    analysis_id: str,
+    user: User | None = Depends(get_user_enforcing_mode),
+    db: Session = Depends(get_db),
+):
     row = db.get(AnalysisRecord, analysis_id)
-    if not row:
+    if not row or (user and row.user_id is not None and row.user_id != user.id):
         raise HTTPException(status_code=404, detail="Analysis record not found.")
     analysis = _row_to_response(row)
     return Response(

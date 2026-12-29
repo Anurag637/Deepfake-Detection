@@ -7,7 +7,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app.api.routes_auth import count_user_scans_this_month
-from app.core.security import get_optional_user
+from app.core.security import get_user_enforcing_mode
 from app.db.database import get_db
 from app.db.models import AnalysisRecord, ApiKey, UsageEvent, User
 from app.schemas.saas import AnalyticsOverviewResponse, DailyVolumePoint, RecentCaseItem
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 @router.get("/overview", response_model=AnalyticsOverviewResponse)
 def analytics_overview(
     days: int = Query(default=14, ge=7, le=90),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
     analysis_filter = [AnalysisRecord.user_id == user.id] if user else []

@@ -3,10 +3,11 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image
 
 from app.api import (
     routes_analytics,
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(_app: FastAPI):
     configure_logging(settings.debug)
     settings.ensure_dirs()
+    Image.MAX_IMAGE_PIXELS = settings.max_image_pixels
     init_db()
     logger.info(
         "%s v%s ready | device=%s | gpu=%s",
@@ -62,6 +64,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+    if request.url.path.startswith("/api/auth") or request.url.path.startswith("/api/keys"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 app.include_router(routes_auth.router, prefix=settings.api_prefix)
 app.include_router(routes_apikeys.router, prefix=settings.api_prefix)

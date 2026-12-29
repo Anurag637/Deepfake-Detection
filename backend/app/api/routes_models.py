@@ -6,8 +6,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import MODEL_SPECS, settings
+from app.core.security import get_user_enforcing_mode
 from app.db.database import get_db
-from app.db.models import AnalysisRecord
+from app.db.models import AnalysisRecord, User
 from app.schemas.analysis import HealthResponse, ModelInfoResponse
 from app.services.model_registry import registry
 from app.services.settings_service import get_settings_payload
@@ -38,7 +39,11 @@ def list_models(db: Session = Depends(get_db)):
 
 
 @router.post("/models/{model_key}/load", response_model=ModelInfoResponse)
-def load_model(model_key: str, db: Session = Depends(get_db)):
+def load_model(
+    model_key: str,
+    _user: User | None = Depends(get_user_enforcing_mode),
+    db: Session = Depends(get_db),
+):
     if model_key not in MODEL_SPECS:
         raise HTTPException(status_code=404, detail=f"Unknown model key: {model_key}")
     try:
@@ -50,7 +55,7 @@ def load_model(model_key: str, db: Session = Depends(get_db)):
 
 
 @router.post("/models/{model_key}/unload")
-def unload_model(model_key: str):
+def unload_model(model_key: str, _user: User | None = Depends(get_user_enforcing_mode)):
     if model_key not in MODEL_SPECS:
         raise HTTPException(status_code=404, detail=f"Unknown model key: {model_key}")
     unloaded = registry.unload(model_key)

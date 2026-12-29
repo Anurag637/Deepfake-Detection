@@ -294,3 +294,44 @@ def test_pdf_generator_direct():
     pdf_bytes = build_forensic_pdf(analysis)
     assert pdf_bytes.startswith(b"%PDF")
     assert len(pdf_bytes) > 1500
+
+
+def test_security_headers_magic_bytes_auth_mode_and_rate_limit(monkeypatch: pytest.MonkeyPatch):
+    from app.core.rate_limit import rate_limiter
+
+    rate_limiter.reset()
+    with TestClient(app) as client:
+        # 1. Security headers present
+        r = client.get("/api/health")
+        assert r.headers.get("x-content-type-options") == "nosniff"
+        assert r.headers.get("x-frame-options") == "DENY"
+        assert r.headers.get("referrer-policy") == "same-origin"
+
+        # 2. Auth responses disable caching
+        r_me = client.get("/api/auth/me")
+        assert r_me.status_code == 401
+        assert r_me.headers.get("cache-control") == "no-store"
+
+        # 3. Spoofed non-image bytes with .jpg extension rejected
+        spoof = client.post(
+            "/api/analyze/image",
+            files={"file": ("spoof.jpg", b"not actually an image payload", "image/jpeg")},
+        )
+        assert spoof.status_code == 400
+
+        # 4. VERILENS_REQUIRE_AUTH=true locks down mutating & history routes
+        monkeypatch.setattr(settings, "require_auth", True)
+        assert client.put("/api/settings", json={}).status_code == 401
+        assert client.post("/api/models/community_forensics_vit/unload").status_code == 401
+        assert client.get("/api/history").status_code == 401
+        monkeypatch.setattr(settings, "require_auth", False)
+
+        # 5. Rate limiter returns 429 with Retry-After header
+        monkeypatch.setattr(settings, "rate_limit_auth_per_min", 2)
+        rate_limiter.reset()
+        assert client.post("/api/auth/login", json={"email": "a@b.com", "password": "x"}).status_code == 401
+        assert client.post("/api/auth/login", json={"email": "a@b.com", "password": "x"}).status_code == 401
+        limited = client.post("/api/auth/login", json={"email": "a@b.com", "password": "x"})
+        assert limited.status_code == 429
+        assert "retry-after" in limited.headers
+        rate_limiter.reset()

@@ -4,9 +4,11 @@ import logging
 import threading
 import uuid
 from datetime import datetime, timezone
+import io
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from PIL import Image, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
 from app.api.routes_auth import count_user_scans_this_month
@@ -16,7 +18,8 @@ from app.core.config import (
     ALLOWED_VIDEO_EXTENSIONS,
     settings,
 )
-from app.core.security import get_optional_user
+from app.core.rate_limit import client_ip_from_request, rate_limiter
+from app.core.security import get_user_enforcing_mode
 from app.db.database import SessionLocal, get_db
 from app.db.models import User
 from app.schemas.analysis import AnalysisResponse, BatchAnalysisResponse, JobStatus
@@ -60,6 +63,24 @@ def _validate_upload(filename: str, data: bytes, allowed: set[str], max_mb: int)
         )
 
 
+def _validate_image_content(data: bytes) -> None:
+    """Reject spoofed non-image bytes and decompression bombs before inference."""
+    Image.MAX_IMAGE_PIXELS = settings.max_image_pixels
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.verify()
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(
+            status_code=413,
+            detail="Image dimensions exceed safe pixel limits.",
+        ) from exc
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is not a valid or supported image.",
+        ) from exc
+
+
 def _update_job(job_id: str, **kwargs) -> None:
     with _JOBS_LOCK:
         job = _JOBS.get(job_id)
@@ -83,11 +104,13 @@ def _source_from_request(request: Request, fallback: str = "web") -> str:
 async def analyze_image(
     request: Request,
     file: UploadFile = File(...),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
+    rate_limiter.check("analyze", client_ip_from_request(request), settings.rate_limit_analyze_per_min)
     data = await file.read()
     _validate_upload(file.filename or "image.jpg", data, ALLOWED_IMAGE_EXTENSIONS, settings.max_image_mb)
+    _validate_image_content(data)
     check_user_quota(db, user, 1)
     user_settings = get_settings_payload(db)
     try:
@@ -109,13 +132,16 @@ async def analyze_image(
 
 @router.post("/analyze/frame", response_model=AnalysisResponse)
 async def analyze_webcam_frame(
+    request: Request,
     file: UploadFile = File(...),
     persist: bool = Query(default=False),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
+    rate_limiter.check("frame", client_ip_from_request(request), max(40, settings.rate_limit_analyze_per_min * 2))
     data = await file.read()
     _validate_upload(file.filename or "frame.jpg", data, ALLOWED_IMAGE_EXTENSIONS, 10)
+    _validate_image_content(data)
     if persist:
         check_user_quota(db, user, 1)
     user_settings = get_settings_payload(db)
@@ -138,10 +164,12 @@ async def analyze_webcam_frame(
 
 @router.post("/analyze/batch", response_model=BatchAnalysisResponse)
 async def analyze_batch(
+    request: Request,
     files: list[UploadFile] = File(...),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
+    rate_limiter.check("analyze", client_ip_from_request(request), settings.rate_limit_analyze_per_min)
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
     if len(files) > settings.max_batch_files:
@@ -258,9 +286,10 @@ def _run_audio_job(
 async def analyze_video(
     request: Request,
     file: UploadFile = File(...),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
+    rate_limiter.check("analyze", client_ip_from_request(request), settings.rate_limit_analyze_per_min)
     data = await file.read()
     name = file.filename or "video.mp4"
     _validate_upload(name, data, ALLOWED_VIDEO_EXTENSIONS, settings.max_video_mb)
@@ -291,9 +320,10 @@ async def analyze_video(
 async def analyze_audio(
     request: Request,
     file: UploadFile = File(...),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_enforcing_mode),
     db: Session = Depends(get_db),
 ):
+    rate_limiter.check("analyze", client_ip_from_request(request), settings.rate_limit_analyze_per_min)
     data = await file.read()
     name = file.filename or "audio.wav"
     _validate_upload(name, data, ALLOWED_AUDIO_EXTENSIONS, settings.max_audio_mb)

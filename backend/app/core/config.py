@@ -208,6 +208,13 @@ class Settings(BaseSettings):
     max_video_mb: int = 200
     max_audio_mb: int = 50
     max_batch_files: int = 12
+    max_image_pixels: int = 25_000_000
+
+    # Security hardening (set VERILENS_REQUIRE_AUTH=true and VERILENS_COOKIE_SECURE=true in public prod)
+    require_auth: bool = False
+    cookie_secure: bool = False
+    rate_limit_auth_per_min: int = 15
+    rate_limit_analyze_per_min: int = 25
 
     # Default forensic settings
     default_fake_threshold: float = 0.55

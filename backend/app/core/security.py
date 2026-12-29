@@ -185,3 +185,14 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
             detail="Authentication required. Sign in or provide a valid API key.",
         )
     return user
+
+
+def get_user_enforcing_mode(request: Request, db: Session = Depends(get_db)) -> User | None:
+    """Require auth when VERILENS_REQUIRE_AUTH=true (public prod), allow local guest mode otherwise."""
+    user = _resolve_user_from_request(request, db)
+    if settings.require_auth and not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required on this deployment.",
+        )
+    return user

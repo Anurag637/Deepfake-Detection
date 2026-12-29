@@ -4,10 +4,12 @@ import re
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.core.rate_limit import client_ip_from_request, rate_limiter
 from app.core.security import (
     PLAN_QUOTAS,
     TOKEN_COOKIE_NAME,
@@ -84,6 +86,7 @@ def _issue_session(response: Response, user: User, db: Session) -> AuthResponse:
         key=TOKEN_COOKIE_NAME,
         value=token,
         httponly=True,
+        secure=settings.cookie_secure,
         samesite="lax",
         max_age=TOKEN_TTL_SECONDS,
         path="/",
@@ -92,7 +95,13 @@ def _issue_session(response: Response, user: User, db: Session) -> AuthResponse:
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: UserRegisterRequest, response: Response, db: Session = Depends(get_db)):
+def register(
+    request: Request,
+    payload: UserRegisterRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    rate_limiter.check("auth_register", client_ip_from_request(request), settings.rate_limit_auth_per_min)
     email = payload.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=400, detail="Please enter a valid email address.")
@@ -120,7 +129,13 @@ def register(payload: UserRegisterRequest, response: Response, db: Session = Dep
 
 
 @router.post("/login", response_model=AuthResponse)
-def login(payload: UserLoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(
+    request: Request,
+    payload: UserLoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    rate_limiter.check("auth_login", client_ip_from_request(request), settings.rate_limit_auth_per_min)
     email = payload.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email))
     if not user or not verify_password(payload.password, user.password_hash):

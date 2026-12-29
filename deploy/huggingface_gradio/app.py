@@ -1,12 +1,11 @@
-"""VeriLens AI v2.0 — Free Hugging Face Spaces (Gradio SDK / ZeroGPU) Studio.
+"""VeriLens AI — Minimal SaaS Gradio Edition (Hugging Face Spaces / Free ZeroGPU).
 
-Includes:
-- Tight per-modality ZeroGPU duration budgets (Image 30s, Audio 25s, Video 60s)
-- Automatic /tmp artifact & PDF cleanup to prevent disk exhaustion on public Spaces
-- 5 visual forensic maps (Annotated Faces, Saliency Heatmap, ELA, 2D FFT, Noise Residual)
-- Video keyframe gallery + temporal summary + embedded Wav2Vec2 audio check
-- Audio acoustic indicators table + Mel-scale spectrogram + waveform
-- Custom SaaS-style verdict cards, agreement/inconclusive explanation & privacy notice
+Design & Security Highlights:
+- Cohesive high-contrast minimal Light SaaS palette (explicit !important contrast safety on Gradio 6)
+- Zero empty placeholder boxes before scan (results & PDF reveal cleanly after analysis)
+- Jargon-free hero; advanced options tucked inside a collapsed accordion
+- Strict security: size caps before read_bytes(), MAX_IMAGE_PIXELS bomb guard, Pillow verify(), html.escape()
+- Tight ZeroGPU quotas (Image 30s, Audio 25s, Video 60s) + automatic 30-min /tmp cleanup
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ import tempfile
 import time
 from pathlib import Path
 
-# Configure writable cache/data paths before importing backend modules
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 os.environ.setdefault("VERILENS_DATA_DIR", "/tmp/verilens_data")
@@ -36,7 +34,9 @@ else:
 
 import gradio as gr  # noqa: E402
 import torch  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, UnidentifiedImageError  # noqa: E402
+
+Image.MAX_IMAGE_PIXELS = 25_000_000
 
 try:
     import spaces  # type: ignore
@@ -49,7 +49,13 @@ except Exception:
             return fn
         return _wrap
 
-from app.core.config import MODEL_SPECS, settings  # noqa: E402
+from app.core.config import (  # noqa: E402
+    ALLOWED_AUDIO_EXTENSIONS,
+    ALLOWED_IMAGE_EXTENSIONS,
+    ALLOWED_VIDEO_EXTENSIONS,
+    MODEL_SPECS,
+    settings,
+)
 from app.db.database import SessionLocal, init_db  # noqa: E402
 from app.services.model_registry import registry  # noqa: E402
 from app.services.pdf_report import build_forensic_pdf  # noqa: E402
@@ -61,19 +67,21 @@ from app.services.pipeline import (  # noqa: E402
 from app.services.settings_service import default_settings_payload  # noqa: E402
 from app.services.storage import artifact_path  # noqa: E402
 
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
+MAX_AUDIO_BYTES = 40 * 1024 * 1024
+MAX_VIDEO_BYTES = 80 * 1024 * 1024
+
 settings.ensure_dirs()
 init_db()
 
 
 def _sync_device() -> None:
-    """Re-check CUDA inside @spaces.GPU calls (ZeroGPU attaches GPU only at inference time)."""
     if torch.cuda.is_available() and registry.device.type != "cuda":
         registry.device = torch.device("cuda:0")
         registry.gpu_name = torch.cuda.get_device_name(0)
 
 
 def _cleanup_old_temp_files(max_age_sec: int = 1800) -> None:
-    """Delete ephemeral artifacts and generated PDFs older than 30 min on public Spaces."""
     cutoff = time.time() - max_age_sec
     try:
         art_root = settings.artifacts_dir
@@ -104,6 +112,29 @@ def _extract_path(file_input) -> Path | None:
     return Path(str(file_input))
 
 
+def _validate_file(path: Path | None, allowed_exts: set[str], max_bytes: int, kind: str) -> bytes:
+    if not path or not path.exists() or not path.is_file():
+        raise gr.Error(f"Please upload a {kind} file first.")
+    ext = path.suffix.lower()
+    if ext not in allowed_exts:
+        raise gr.Error(f"Unsupported {kind} format ({ext or 'unknown'}).")
+    size = path.stat().st_size
+    if size <= 0:
+        raise gr.Error(f"Uploaded {kind} file is empty.")
+    if size > max_bytes:
+        raise gr.Error(f"{kind.capitalize()} exceeds {max_bytes // (1024 * 1024)} MB safety limit.")
+    data = path.read_bytes()
+    if kind == "image":
+        try:
+            with Image.open(path) as im:
+                im.verify()
+        except Image.DecompressionBombError as exc:
+            raise gr.Error("Image dimensions exceed safe processing limits.") from exc
+        except (UnidentifiedImageError, OSError, ValueError) as exc:
+            raise gr.Error("Uploaded file is not a valid image.") from exc
+    return data
+
+
 def _load_artifact_image(analysis_id: str, url: str | None) -> Image.Image | None:
     if not url:
         return None
@@ -127,51 +158,50 @@ def _save_pdf_temp(analysis) -> str:
 
 def _verdict_palette(verdict: str) -> tuple[str, str, str]:
     if verdict == "Authentic":
-        return "#10b981", "rgba(16,185,129,0.14)", "✅"
+        return "#047857", "#ecfdf5", "#a7f3d0"
     if verdict == "Suspicious":
-        return "#f59e0b", "rgba(245,158,11,0.14)", "⚠️"
+        return "#b45309", "#fffbeb", "#fde68a"
     if verdict == "Inconclusive":
-        return "#818cf8", "rgba(99,102,241,0.16)", "🟣"
-    return "#ef4444", "rgba(239,68,68,0.15)", "🚨"
+        return "#4338ca", "#eef2ff", "#c7d2fe"
+    return "#b91c1c", "#fef2f2", "#fecaca"
 
 
 def _render_verdict_card(res) -> str:
-    accent, bg, icon = _verdict_palette(res.verdict)
+    fg, bg, border = _verdict_palette(res.verdict)
     verdict_esc = html.escape(res.verdict)
     summary_esc = html.escape(res.summary)
-    reason_html = ""
+    note = ""
     if res.verdict == "Inconclusive":
-        reason_html = (
+        note = (
             '<div class="vl-note">'
-            "<strong>Why Inconclusive?</strong> Ensemble architectures disagreed strongly on this media "
-            f"(consensus {res.agreement_score * 100:.0f}%). Inspect the model breakdown &amp; forensic maps below "
-            "before drawing conclusions."
+            "Our AI models disagreed significantly on this file "
+            f"({res.agreement_score * 100:.0f}% agreement). Review the individual scores and visual maps below."
             "</div>"
         )
     return f"""
-    <div class="vl-verdict-card" style="border-color:{accent}; background:{bg};">
-      <div class="vl-verdict-top">
-        <span class="vl-verdict-pill" style="background:{accent};">{icon} {verdict_esc.upper()}</span>
-        <span class="vl-latency">{res.processing_ms} ms</span>
+    <div class="vl-verdict" style="background:{bg};border-color:{border};">
+      <div class="vl-verdict-head">
+        <span class="vl-verdict-badge" style="color:{fg};border-color:{fg};">{verdict_esc}</span>
+        <span class="vl-meta">{res.processing_ms} ms</span>
       </div>
-      <div class="vl-kpis">
-        <div class="vl-kpi"><span>Authenticity</span><strong>{res.authenticity_score:.1f}/100</strong></div>
-        <div class="vl-kpi"><span>Fake Prob</span><strong>{res.fake_probability * 100:.1f}%</strong></div>
+      <div class="vl-kpi-grid">
+        <div class="vl-kpi"><span>Authenticity</span><strong>{res.authenticity_score:.0f}/100</strong></div>
+        <div class="vl-kpi"><span>AI Risk</span><strong>{res.fake_probability * 100:.1f}%</strong></div>
         <div class="vl-kpi"><span>Confidence</span><strong>{res.confidence * 100:.0f}%</strong></div>
-        <div class="vl-kpi"><span>Consensus</span><strong>{res.agreement_score * 100:.0f}%</strong></div>
+        <div class="vl-kpi"><span>Agreement</span><strong>{res.agreement_score * 100:.0f}%</strong></div>
       </div>
-      <p class="vl-summary">{summary_esc}</p>
-      {reason_html}
+      <p class="vl-verdict-summary">{summary_esc}</p>
+      {note}
     </div>
     """
 
 
 def _format_details_md(res) -> str:
-    lines = [f"**SHA-256 Digest:** `{res.sha256_hash}`", ""]
+    lines: list[str] = []
     all_models = res.model_scores + res.audio_model_scores
     if all_models:
-        lines.append("### Neural Ensemble Breakdown")
-        lines.append("| Model | Modality | Fake % | Label | Latency |")
+        lines.append("### Model Breakdown")
+        lines.append("| Model | Type | AI Risk | Prediction | Time |")
         lines.append("|---|---|---:|---|---:|")
         for m in all_models:
             fp_str = f"{m.fake_probability * 100:.1f}%" if not m.error else "ERR"
@@ -181,28 +211,51 @@ def _format_details_md(res) -> str:
         lines.append("")
 
     if res.image_forensics and res.image_forensics.indicators:
-        lines.append("### Classical Signal Indicators")
-        lines.append("| Signal | Value | Status | Interpretation |")
+        lines.append("### Signal Checks")
+        lines.append("| Check | Value | Status | Note |")
         lines.append("|---|---:|---|---|")
         for ind in res.image_forensics.indicators:
             val_txt = f"{ind.value} {ind.unit}".strip()
-            lines.append(f"| {ind.name} | `{val_txt}` | **{ind.status.upper()}** | {ind.interpretation} |")
+            lines.append(f"| {ind.name} | `{val_txt}` | {ind.status.upper()} | {ind.interpretation} |")
         lines.append("")
 
     if res.audio_forensics and res.audio_forensics.indicators:
-        lines.append("### Acoustic Forensics Indicators")
-        lines.append("| Signal | Value | Status | Interpretation |")
+        lines.append("### Acoustic Checks")
+        lines.append("| Check | Value | Status | Note |")
         lines.append("|---|---:|---|---|")
         for ind in res.audio_forensics.indicators:
             val_txt = f"{ind.value} {ind.unit}".strip()
-            lines.append(f"| {ind.name} | `{val_txt}` | **{ind.status.upper()}** | {ind.interpretation} |")
+            lines.append(f"| {ind.name} | `{val_txt}` | {ind.status.upper()} | {ind.interpretation} |")
         lines.append("")
 
     if res.findings:
-        lines.append("### Key Forensic Findings")
+        lines.append("### Key Findings")
         for f in res.findings:
-            lines.append(f"- **[{f.severity.upper()} / {f.source}]** {f.title} — {f.detail}")
+            lines.append(f"- **{f.title}** — {f.detail}")
+        lines.append("")
+
+    lines.append(f"`SHA-256: {res.sha256_hash}`")
     return "\n".join(lines)
+
+
+def _guide_card_html(media_label: str) -> str:
+    return f"""
+    <div class="vl-guide">
+      <div class="vl-guide-title">What you'll get</div>
+      <div class="vl-guide-item">
+        <span class="vl-step">1</span>
+        <div><strong>Clear verdict &amp; score</strong><span>Weighted result across multiple independent AI detectors with agreement score.</span></div>
+      </div>
+      <div class="vl-guide-item">
+        <span class="vl-step">2</span>
+        <div><strong>Visual evidence</strong><span>{html.escape(media_label)}</span></div>
+      </div>
+      <div class="vl-guide-item">
+        <span class="vl-step">3</span>
+        <div><strong>Downloadable PDF report</strong><span>Includes SHA-256 file fingerprint, scores, and embedded evidence maps.</span></div>
+      </div>
+    </div>
+    """
 
 
 @_gpu_decorator(30)
@@ -210,20 +263,14 @@ def analyze_image_ui(file_path: str | None, enable_saliency: bool, enable_faces:
     _cleanup_old_temp_files()
     _sync_device()
     p = _extract_path(file_path)
-    if not p or not p.exists():
-        raise gr.Error("Please upload an image first.")
+    raw = _validate_file(p, ALLOWED_IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, "image")
     cfg = default_settings_payload().model_copy(
-        update={"enable_saliency": enable_saliency, "analyze_faces": enable_faces}
+        update={"enable_saliency": bool(enable_saliency), "analyze_faces": bool(enable_faces)}
     )
     db = SessionLocal()
     try:
         res = run_image_analysis(
-            db,
-            raw_bytes=p.read_bytes(),
-            filename=p.name,
-            mime_type="image/jpeg",
-            user_settings=cfg,
-            persist=False,
+            db, raw_bytes=raw, filename=p.name, mime_type="image/jpeg", user_settings=cfg, persist=False
         )
     finally:
         db.close()
@@ -238,35 +285,18 @@ def analyze_image_ui(file_path: str | None, enable_saliency: bool, enable_faces:
     fft = _load_artifact_image(res.id, res.artifacts.get("fft"))
     noise = _load_artifact_image(res.id, res.artifacts.get("noise"))
     pdf_path = _save_pdf_temp(res)
-    return card, md, annotated, heatmap, ela, fft, noise, pdf_path
-
-
-@_gpu_decorator(25)
-def analyze_audio_ui(file_path: str | None):
-    _cleanup_old_temp_files()
-    _sync_device()
-    p = _extract_path(file_path)
-    if not p or not p.exists():
-        raise gr.Error("Please upload an audio file first.")
-    cfg = default_settings_payload()
-    db = SessionLocal()
-    try:
-        res = run_audio_analysis(
-            db,
-            raw_bytes=p.read_bytes(),
-            filename=p.name,
-            mime_type="audio/wav",
-            user_settings=cfg,
-        )
-    finally:
-        db.close()
-
-    card = _render_verdict_card(res)
-    md = _format_details_md(res)
-    spec = _load_artifact_image(res.id, res.artifacts.get("spectrogram"))
-    wave = _load_artifact_image(res.id, res.artifacts.get("waveform"))
-    pdf_path = _save_pdf_temp(res)
-    return card, md, spec, wave, pdf_path
+    return (
+        gr.update(visible=False),
+        gr.update(visible=True),
+        card,
+        pdf_path,
+        md,
+        annotated,
+        heatmap,
+        ela,
+        fft,
+        noise,
+    )
 
 
 @_gpu_decorator(60)
@@ -274,22 +304,14 @@ def analyze_video_ui(file_path: str | None, max_frames: int, check_audio: bool):
     _cleanup_old_temp_files()
     _sync_device()
     p = _extract_path(file_path)
-    if not p or not p.exists():
-        raise gr.Error("Please upload a video file first.")
+    raw = _validate_file(p, ALLOWED_VIDEO_EXTENSIONS, MAX_VIDEO_BYTES, "video")
     cfg = default_settings_payload().model_copy(
-        update={
-            "video_max_frames": int(max_frames),
-            "analyze_video_audio": bool(check_audio),
-        }
+        update={"video_max_frames": int(max_frames), "analyze_video_audio": bool(check_audio)}
     )
     db = SessionLocal()
     try:
         res = run_video_analysis(
-            db,
-            raw_bytes=p.read_bytes(),
-            filename=p.name,
-            mime_type="video/mp4",
-            user_settings=cfg,
+            db, raw_bytes=raw, filename=p.name, mime_type="video/mp4", user_settings=cfg
         )
     finally:
         db.close()
@@ -300,18 +322,15 @@ def analyze_video_ui(file_path: str | None, max_frames: int, check_audio: bool):
     if res.temporal:
         md = (
             f"### Temporal Summary\n"
-            f"- **Sampled Frames:** `{res.temporal.frames_sampled}` "
-            f"| **Faces In:** `{res.temporal.faces_detected_frames}` "
-            f"| **Mean:** `{res.temporal.mean_fake_prob * 100:.1f}%` "
-            f"| **P90:** `{res.temporal.p90_fake_prob * 100:.1f}%` "
-            f"| **Peak:** `{res.temporal.max_fake_prob * 100:.1f}%` at `{res.temporal.peak_timestamp_sec:.1f}s` "
-            f"| **Flicker:** `{res.temporal.temporal_flicker_score:.3f}`\n\n"
+            f"- Frames sampled: **{res.temporal.frames_sampled}** · Faces detected in: **{res.temporal.faces_detected_frames}** · "
+            f"Peak risk: **{res.temporal.max_fake_prob * 100:.1f}%** at `{res.temporal.peak_timestamp_sec:.1f}s` · "
+            f"Flicker: `{res.temporal.temporal_flicker_score:.3f}`\n\n"
         ) + md
         for kf in res.temporal.frames:
             if kf.keyframe_artifact:
                 im = _load_artifact_image(res.id, kf.keyframe_artifact)
                 if im is not None:
-                    keyframes.append((im, f"t={kf.timestamp_sec:.1f}s · {kf.fake_probability * 100:.0f}% fake"))
+                    keyframes.append((im, f"{kf.timestamp_sec:.1f}s · {kf.fake_probability * 100:.0f}% risk"))
 
     annotated = _load_artifact_image(res.id, res.artifacts.get("annotated")) or _load_artifact_image(
         res.id, res.artifacts.get("original")
@@ -319,7 +338,48 @@ def analyze_video_ui(file_path: str | None, max_frames: int, check_audio: bool):
     heatmap = _load_artifact_image(res.id, res.artifacts.get("heatmap"))
     spec = _load_artifact_image(res.id, res.artifacts.get("spectrogram"))
     pdf_path = _save_pdf_temp(res)
-    return card, md, annotated, heatmap, spec, keyframes, pdf_path
+    return (
+        gr.update(visible=False),
+        gr.update(visible=True),
+        card,
+        pdf_path,
+        md,
+        annotated,
+        heatmap,
+        spec,
+        keyframes,
+    )
+
+
+@_gpu_decorator(25)
+def analyze_audio_ui(file_path: str | None):
+    _cleanup_old_temp_files()
+    _sync_device()
+    p = _extract_path(file_path)
+    raw = _validate_file(p, ALLOWED_AUDIO_EXTENSIONS, MAX_AUDIO_BYTES, "audio")
+    cfg = default_settings_payload()
+    db = SessionLocal()
+    try:
+        res = run_audio_analysis(
+            db, raw_bytes=raw, filename=p.name, mime_type="audio/wav", user_settings=cfg
+        )
+    finally:
+        db.close()
+
+    card = _render_verdict_card(res)
+    md = _format_details_md(res)
+    spec = _load_artifact_image(res.id, res.artifacts.get("spectrogram"))
+    wave = _load_artifact_image(res.id, res.artifacts.get("waveform"))
+    pdf_path = _save_pdf_temp(res)
+    return (
+        gr.update(visible=False),
+        gr.update(visible=True),
+        card,
+        pdf_path,
+        md,
+        spec,
+        wave,
+    )
 
 
 model_rows = [
@@ -329,78 +389,221 @@ model_rows = [
         s.architecture,
         f"{s.size_mb:.1f} MB",
         s.license,
-        "Default" if s.default_enabled else "Optional",
+        "Active" if s.default_enabled else "Optional",
     ]
     for s in MODEL_SPECS.values()
 ]
 
 CUSTOM_CSS = """
-.vl-hero {
-  background: linear-gradient(135deg, #070b14 0%, #0d182d 58%, #0c2640 100%);
-  border: 1px solid #24324d;
-  border-radius: 16px;
-  padding: 22px 26px;
-  margin-bottom: 12px;
+.gradio-container {
+  max-width: 1120px !important;
+  margin: 0 auto !important;
+  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif !important;
 }
-.vl-hero h1 { color: #f8fafc; margin: 0 0 6px 0; font-size: 1.75rem; font-weight: 700; }
-.vl-hero p { color: #cbd5e1; margin: 0 0 10px 0; font-size: 0.94rem; line-height: 1.5; }
-.vl-hero-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.vl-hero-link {
-  display: inline-block; padding: 4px 12px; border-radius: 8px;
-  font-size: 0.78rem; font-weight: 600; text-decoration: none;
-  border: 1px solid rgba(56,189,248,0.45); color: #7dd3fc; background: rgba(56,189,248,0.1);
-}
-.vl-badge {
-  display: inline-block;
-  background: rgba(56, 189, 248, 0.16);
-  border: 1px solid #38bdf8;
-  color: #7dd3fc;
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-.vl-privacy {
-  font-size: 0.78rem; color: #94a3b8;
-  border: 1px dashed #334155; border-radius: 10px;
-  padding: 7px 12px; margin-bottom: 10px;
-}
-.vl-verdict-card {
-  border: 2px solid #38bdf8;
+.vl-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
   border-radius: 14px;
-  padding: 16px 18px;
+  padding: 20px 24px;
+  margin-bottom: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.vl-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vl-logo-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #0f172a;
+  color: #ffffff !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.9rem;
+  letter-spacing: -0.04em;
+}
+.vl-title {
+  margin: 0 !important;
+  font-size: 1.45rem !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+  letter-spacing: -0.025em;
+}
+.vl-pill {
+  font-size: 0.7rem !important;
+  font-weight: 600 !important;
+  color: #0369a1 !important;
+  background: #e0f2fe !important;
+  border: 1px solid #bae6fd !important;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.vl-subtitle {
+  margin: 6px 0 0 0 !important;
+  font-size: 0.92rem !important;
+  color: #475569 !important;
+  line-height: 1.45;
+}
+.vl-gh-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1 !important;
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  white-space: nowrap;
+}
+.vl-gh-btn:hover { background: #f1f5f9 !important; }
+.vl-guide {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 14px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.vl-guide-title {
+  font-size: 0.78rem !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b !important;
+}
+.vl-guide-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.vl-step {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff !important;
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.vl-guide-item strong {
+  display: block;
+  font-size: 0.9rem !important;
+  color: #0f172a !important;
+  margin-bottom: 2px;
+}
+.vl-guide-item span {
+  font-size: 0.82rem !important;
+  color: #475569 !important;
+  line-height: 1.4;
+}
+.vl-verdict {
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  padding: 18px 20px;
   margin-bottom: 10px;
 }
-.vl-verdict-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.vl-verdict-pill {
-  color: #06131f; font-weight: 800; font-size: 0.85rem;
-  letter-spacing: 0.04em; padding: 4px 12px; border-radius: 999px;
+.vl-verdict-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
 }
-.vl-latency { font-family: monospace; font-size: 0.78rem; opacity: 0.8; }
-.vl-kpis {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 8px; margin: 12px 0;
+.vl-verdict-badge {
+  font-size: 0.82rem !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  background: #ffffff !important;
+}
+.vl-meta { font-family: ui-monospace, monospace; font-size: 0.76rem; color: #475569 !important; }
+.vl-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 12px 0;
+}
+@media (max-width: 640px) {
+  .vl-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .vl-kpi {
-  background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: 10px; padding: 8px 10px; text-align: center;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 10px;
+  padding: 9px 10px;
+  text-align: center;
 }
-.vl-kpi span { display: block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.78; }
-.vl-kpi strong { font-size: 1.05rem; font-family: monospace; }
-.vl-summary { margin: 6px 0 0 0; font-size: 0.86rem; line-height: 1.45; }
+.vl-kpi span {
+  display: block;
+  font-size: 0.68rem !important;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b !important;
+}
+.vl-kpi strong {
+  font-size: 1.02rem !important;
+  font-family: ui-monospace, monospace;
+  color: #0f172a !important;
+}
+.vl-verdict-summary {
+  margin: 0 !important;
+  font-size: 0.86rem !important;
+  color: #1e293b !important;
+  line-height: 1.45;
+}
 .vl-note {
-  margin-top: 10px; padding: 8px 11px; border-radius: 8px;
-  background: rgba(99, 102, 241, 0.16); border-left: 3px solid #818cf8;
-  font-size: 0.8rem; line-height: 1.4;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #ffffff !important;
+  border-left: 3px solid #4338ca;
+  font-size: 0.8rem !important;
+  color: #334155 !important;
+  line-height: 1.4;
+}
+.vl-footer-note {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+  font-size: 0.76rem !important;
+  color: #64748b !important;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 """
 
-theme = gr.themes.Soft(primary_hue="sky", neutral_hue="slate")
+theme = gr.themes.Default(
+    primary_hue="slate",
+    secondary_hue="sky",
+    neutral_hue="slate",
+    radius_size="md",
+)
 
 _blocks_params = inspect.signature(gr.Blocks.__init__).parameters
 _launch_params = inspect.signature(gr.Blocks.launch).parameters
-_blocks_kwargs = {"title": "VeriLens AI — Deepfake Forensics Studio"}
+_blocks_kwargs = {"title": "VeriLens AI — Deepfake Detection"}
 _launch_kwargs = {"server_name": "0.0.0.0", "server_port": int(os.environ.get("PORT", "7860"))}
 if "theme" in _blocks_params:
     _blocks_kwargs["theme"] = theme
@@ -414,107 +617,177 @@ elif "css" in _launch_params:
 with gr.Blocks(**_blocks_kwargs) as demo:
     gr.HTML(
         """
-        <div class="vl-hero">
-          <span class="vl-badge">VERILENS AI v2.0 · FREE ZEROGPU MULTIMODAL EDITION</span>
-          <h1>🛡️ VeriLens AI — Deepfake Forensics Studio</h1>
-          <p>4-model Vision Ensemble (CVPR 2025 CommunityForensics · SigLIP-512 · ViT-v2 · Swin-SDXL) + YuNet Face Forensics + Wav2Vec2 Audio Spoof + Saliency / ELA / 2D FFT / Noise + PDF Dossiers.</p>
-          <div class="vl-hero-links">
-            <a class="vl-hero-link" href="https://github.com/Anurag637/Deepfake-Detection" target="_blank" rel="noreferrer">⭐ Full React 19 SaaS + REST API on GitHub</a>
-            <span style="color:#94a3b8;font-size:0.76rem;">Tip: Sign in to Hugging Face for higher free ZeroGPU daily quota.</span>
+        <header class="vl-header">
+          <div>
+            <div class="vl-brand-row">
+              <span class="vl-logo-mark" aria-hidden="true">VL</span>
+              <h1 class="vl-title">VeriLens AI</h1>
+              <span class="vl-pill">Deepfake Detection</span>
+            </div>
+            <p class="vl-subtitle">Check whether an image, video, or voice clip is authentic or AI-generated.</p>
           </div>
-        </div>
-        <div class="vl-privacy">
-          🔒 <strong>Privacy Notice:</strong> This public demo processes files in ephemeral temp storage (auto-cleared after 30 min). Please do not upload confidential or private personal media. For 100% private local GPU hosting, run the full SaaS repo locally.
-        </div>
+          <a class="vl-gh-btn" href="https://github.com/Anurag637/Deepfake-Detection" target="_blank" rel="noreferrer">
+            GitHub Source &amp; Full SaaS →
+          </a>
+        </header>
         """
     )
 
     with gr.Tabs():
-        with gr.Tab("🖼️ Image Forensics"):
+        # ---------------- IMAGE ----------------
+        with gr.Tab("Image"):
             with gr.Row():
                 with gr.Column(scale=1):
-                    img_in = gr.Image(type="filepath", label="Upload Image (JPG, PNG, WEBP)")
-                    with gr.Row():
-                        chk_sal = gr.Checkbox(value=True, label="Gradient×Input Saliency")
-                        chk_faces = gr.Checkbox(value=True, label="YuNet Face Crop Scoring")
-                    btn_img = gr.Button("🔍 Run Image Forensics", variant="primary")
+                    img_in = gr.Image(type="filepath", label="Upload image (JPG, PNG, WEBP · max 15 MB)")
+                    with gr.Accordion("Advanced options", open=False):
+                        chk_sal = gr.Checkbox(value=True, label="Highlight suspicious regions (saliency)")
+                        chk_faces = gr.Checkbox(value=True, label="Analyze detected faces separately")
+                    btn_img = gr.Button("Analyze image", variant="primary", size="lg")
                 with gr.Column(scale=1):
-                    img_card = gr.HTML()
-                    img_pdf = gr.File(label="Download Forensic PDF Report")
-            img_md = gr.Markdown("Upload any photo or AI-generated image and click **Run Image Forensics**.")
-            # Responsive 2x2 + 1 layout (clean on both desktop & mobile!)
-            with gr.Row():
-                img_ann = gr.Image(label="Original / YuNet Face Boxes")
-                img_hm = gr.Image(label="Gradient×Input Saliency Heatmap")
-            with gr.Row():
-                img_ela = gr.Image(label="Error Level Analysis (ELA)")
-                img_fft = gr.Image(label="2D FFT Frequency Spectrum")
-            with gr.Row():
-                img_noise = gr.Image(label="High-Pass Noise Residual Map")
+                    img_guide = gr.HTML(
+                        _guide_card_html("Face boxes, attention heatmap, compression (ELA), frequency (FFT) & noise maps.")
+                    )
+                    with gr.Group(visible=False) as img_result_top:
+                        img_card = gr.HTML()
+                        img_pdf = gr.File(label="Download PDF report")
+
+            with gr.Group(visible=False) as img_result_details:
+                gr.Markdown("---")
+                with gr.Row():
+                    img_ann = gr.Image(label="Faces & framing", interactive=False)
+                    img_hm = gr.Image(label="Suspicious regions heatmap", interactive=False)
+                with gr.Row():
+                    img_ela = gr.Image(label="Compression map (ELA)", interactive=False)
+                    img_fft = gr.Image(label="Frequency spectrum (FFT)", interactive=False)
+                with gr.Row():
+                    img_noise = gr.Image(label="Noise residual map", interactive=False)
+                img_md = gr.Markdown()
+
             btn_img.click(
                 analyze_image_ui,
                 inputs=[img_in, chk_sal, chk_faces],
-                outputs=[img_card, img_md, img_ann, img_hm, img_ela, img_fft, img_noise, img_pdf],
-            )
+                outputs=[
+                    img_guide,
+                    img_result_top,
+                    img_card,
+                    img_pdf,
+                    img_md,
+                    img_ann,
+                    img_hm,
+                    img_ela,
+                    img_fft,
+                    img_noise,
+                ],
+            ).success(lambda: gr.update(visible=True), outputs=img_result_details)
 
-        with gr.Tab("🎬 Video + Audio"):
+        # ---------------- VIDEO ----------------
+        with gr.Tab("Video"):
             with gr.Row():
                 with gr.Column(scale=1):
-                    vid_in = gr.Video(label="Upload Video (MP4, WEBM, MOV — short clips work fastest)")
-                    vid_frames = gr.Slider(4, 24, value=10, step=2, label="Max Sampled Frames")
-                    vid_audio = gr.Checkbox(value=True, label="Analyze Embedded Audio Track (Wav2Vec2)")
-                    btn_vid = gr.Button("🎬 Run Video Forensics", variant="primary")
+                    vid_in = gr.Video(label="Upload short video (MP4, WEBM, MOV · max 80 MB)")
+                    with gr.Accordion("Advanced options", open=False):
+                        vid_frames = gr.Slider(4, 24, value=10, step=2, label="Frames to sample")
+                        vid_audio = gr.Checkbox(value=True, label="Also check audio track for voice cloning")
+                    btn_vid = gr.Button("Analyze video", variant="primary", size="lg")
                 with gr.Column(scale=1):
-                    vid_card = gr.HTML()
-                    vid_pdf = gr.File(label="Download Forensic PDF Report")
-            vid_md = gr.Markdown("Upload a short video clip to inspect frames, faces, temporal consistency, and audio.")
-            with gr.Row():
-                vid_ann = gr.Image(label="Peak-Risk Keyframe (Annotated)")
-                vid_hm = gr.Image(label="Keyframe Saliency")
-            with gr.Row():
-                vid_spec = gr.Image(label="Embedded Audio Mel-Spectrogram")
-                vid_gallery = gr.Gallery(label="Sampled Keyframe Timeline", columns=3, height="auto")
+                    vid_guide = gr.HTML(
+                        _guide_card_html("Peak-risk keyframe, timeline gallery, saliency overlay & embedded audio spectrogram.")
+                    )
+                    with gr.Group(visible=False) as vid_result_top:
+                        vid_card = gr.HTML()
+                        vid_pdf = gr.File(label="Download PDF report")
+
+            with gr.Group(visible=False) as vid_result_details:
+                gr.Markdown("---")
+                with gr.Row():
+                    vid_ann = gr.Image(label="Peak-risk frame", interactive=False)
+                    vid_hm = gr.Image(label="Frame heatmap", interactive=False)
+                with gr.Row():
+                    vid_spec = gr.Image(label="Audio spectrogram", interactive=False)
+                    vid_gallery = gr.Gallery(label="Sampled timeline frames", columns=3, height="auto")
+                vid_md = gr.Markdown()
+
             btn_vid.click(
                 analyze_video_ui,
                 inputs=[vid_in, vid_frames, vid_audio],
-                outputs=[vid_card, vid_md, vid_ann, vid_hm, vid_spec, vid_gallery, vid_pdf],
-            )
+                outputs=[
+                    vid_guide,
+                    vid_result_top,
+                    vid_card,
+                    vid_pdf,
+                    vid_md,
+                    vid_ann,
+                    vid_hm,
+                    vid_spec,
+                    vid_gallery,
+                ],
+            ).success(lambda: gr.update(visible=True), outputs=vid_result_details)
 
-        with gr.Tab("🎙️ Audio / Voice Spoof"):
+        # ---------------- AUDIO ----------------
+        with gr.Tab("Audio"):
             with gr.Row():
                 with gr.Column(scale=1):
-                    aud_in = gr.Audio(type="filepath", label="Upload Audio (WAV, MP3, FLAC, M4A, OGG)")
-                    btn_aud = gr.Button("🎙️ Run Voice Spoof Detection", variant="primary")
+                    aud_in = gr.Audio(type="filepath", label="Upload audio (WAV, MP3, FLAC, M4A, OGG · max 40 MB)")
+                    btn_aud = gr.Button("Analyze audio", variant="primary", size="lg")
                 with gr.Column(scale=1):
-                    aud_card = gr.HTML()
-                    aud_pdf = gr.File(label="Download Forensic PDF Report")
-            aud_md = gr.Markdown("Upload a voice clip to inspect with Wav2Vec2-v2 at 16 kHz mono.")
-            with gr.Row():
-                aud_spec = gr.Image(label="Log-Mel Spectrogram (Mel Scale Hz)")
-                aud_wave = gr.Image(label="Waveform & Spoof Risk Regions")
+                    aud_guide = gr.HTML(
+                        _guide_card_html("Log-Mel frequency spectrogram, shaded risk waveform & acoustic indicator table.")
+                    )
+                    with gr.Group(visible=False) as aud_result_top:
+                        aud_card = gr.HTML()
+                        aud_pdf = gr.File(label="Download PDF report")
+
+            with gr.Group(visible=False) as aud_result_details:
+                gr.Markdown("---")
+                with gr.Row():
+                    aud_spec = gr.Image(label="Log-Mel spectrogram", interactive=False)
+                    aud_wave = gr.Image(label="Waveform risk regions", interactive=False)
+                aud_md = gr.Markdown()
+
             btn_aud.click(
                 analyze_audio_ui,
                 inputs=[aud_in],
-                outputs=[aud_card, aud_md, aud_spec, aud_wave, aud_pdf],
-            )
+                outputs=[
+                    aud_guide,
+                    aud_result_top,
+                    aud_card,
+                    aud_pdf,
+                    aud_md,
+                    aud_spec,
+                    aud_wave,
+                ],
+            ).success(lambda: gr.update(visible=True), outputs=aud_result_details)
 
-        with gr.Tab("🧠 Models & About"):
+        # ---------------- MODELS & INFO ----------------
+        with gr.Tab("Models & Info"):
             gr.Markdown(
-                "### Open-Weight Pretrained Model Stack\n"
-                "This public Space hosts the free Gradio inference edition. The full **React 19 SaaS website** "
-                "(multi-user Auth, `vl_live_` API keys, `/api/v1/*` REST API, Analytics Dashboard, Case History, Docker & PyTorch `timm` training CLI) "
-                "is available at [**Anurag637/Deepfake-Detection**](https://github.com/Anurag637/Deepfake-Detection)."
+                "### Open-Weight Models Used\n"
+                "VeriLens AI combines multiple open-source neural detectors rather than relying on a single model. "
+                "Sign in to Hugging Face for a higher free daily ZeroGPU quota."
             )
             gr.Dataframe(
-                headers=["Model", "Modality", "Architecture", "Size", "License", "Status"],
+                headers=["Model", "Modality", "Architecture", "Weights", "License", "Status"],
                 value=model_rows,
                 interactive=False,
             )
             gr.Markdown(
-                "> **Ethical Use & Limitations:** Automated deepfake detection produces probabilistic indicators and must **not** be treated as standalone legal or journalistic proof. "
-                "Heavy compression, low resolution, or unseen generative models may cause disagreement across detectors. "
-                "Built by **Anurag Pandey (@Anurag637)** · MIT License."
+                "### Full SaaS Platform\n"
+                "The repository includes a full **React 19 + FastAPI SaaS platform** with accounts, API keys (`vl_live_*`), "
+                "rate limiting, security headers, analytics dashboard, live webcam monitor, Docker setup, and PyTorch `timm` training scripts: "
+                "[**github.com/Anurag637/Deepfake-Detection**](https://github.com/Anurag637/Deepfake-Detection)\n\n"
+                "### Responsible Use\n"
+                "Predictions are **probabilistic estimates**, not standalone legal or journalistic proof. Heavy compression, low lighting, "
+                "or unseen generative models may cause detectors to disagree."
             )
+
+    gr.HTML(
+        """
+        <div class="vl-footer-note">
+          <span>Temporary files auto-delete after 30 min — do not upload confidential personal media.</span>
+          <span>Built by Anurag Pandey (@Anurag637) · MIT License</span>
+        </div>
+        """
+    )
 
 if __name__ == "__main__":
     demo.queue(max_size=12).launch(**_launch_kwargs)
